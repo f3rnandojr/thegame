@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+backend/venv/
+
+# Build output
+dist/
+backend/__pycache__/
+**/__pycache__/
+*.pyc
+
+# Env / secrets
+.env
+backend/.env
+
+# Local Claude settings
+.claude/settings.local.json
+
+# Logs / temp
+*.log
+tmp_*
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,324 @@
+[
+  {
+    "_id": {
+      "$oid": "6a20a04818e37c2c5944ba89"
+    },
+    "capacity": 63903,
+    "city": "Fortaleza",
+    "country": "Brasil",
+    "has_skybox": true,
+    "has_vip": true,
+    "league_id": "6a219be0571490eee9e2af19",
+    "name": "Est\u00e1dio Governador Pl\u00e1cido Castelo",
+    "renovation_year": 2013,
+    "sections": {
+      "arquibancada": {
+        "capacity": 42000,
+        "current_price": 5,
+        "suggested_price": 5
+      },
+      "cadeira": {
+        "capacity": 18000,
+        "current_price": 11,
+        "suggested_price": 11
+      },
+      "camarote": {
+        "capacity": 3903,
+        "current_price": 40,
+        "suggested_price": 40
+      }
+    },
+    "state": "CE",
+    "team_id": "6a21934cd93b32687c44baa1"
+  },
+  {
+    "_id": {
+      "$oid": "6a20a04918e37c2c5944ba8a"
+    },
+    "capacity": 11000,
+    "city": "Goi\u00e2nia",
+    "country": "Brasil",
+    "has_skybox": false,
+    "has_vip": false,
+    "league_id": "6a219be0571490eee9e2af19",
+    "name": "Est\u00e1dio Ant\u00f4nio Accioly",
+    "renovation_year": null,
+    "sections": {
+      "arquibancada": {
+        "capacity": 7000,
+        "current_price": 4,
+        "suggested_price": 4
+      },
+      "cadeira": {
+        "capacity": 3200,
+        "current_price": 9,
+        "suggested_price": 9
+      },
+      "camarote": {
+        "capacity": 800,
+        "current_price": 27,
+        "suggested_price": 27
+      }
+    },
+    "state": "GO",
+    "team_id": "6a21927ed93b32687c44ba8a"
+  },
+  {
+    "_id": {
+      "$oid": "6a20a04918e37c2c5944ba8b"
+    },
+    "capacity": 11788,
+    "city": "Goi\u00e2nia",
+    "country": "Brasil",
+    "has_skybox": false,
+    "has_vip": false,
+    "league_id": "6a219be0571490eee9e2af19",
+    "name": "Est\u00e1dio On\u00e9sio Brasileiro Alvarenga",
+    "renovation_year": null,
+    "sections": {
+      "arquibancada": {
+        "capacity": 7500,
+        "current_price": 4,
+        "suggested_price": 4
+      },
+      "cadeira": {
+        "capacity": 3500,
+        "current_price": 9,
+        "suggested_price": 9
+      },
+      "camarote": {
+        "capacity": 788,
+        "current_price": 27,
+        "suggested_price": 27
+      }
+    },
+    "state": "GO",
+    "team_id": "6a2193d4d93b32687c44bab7"
+  },
+  {
+    "_id": {
+      "$oid": "6a2195cfd93b32687c44bad1"
+    },
+    "capacity": 14000,
+    "city": "Goi\u00e2nia",
+    "country": "Brasil",
+    "has_skybox": false,
+    "has_vip": false,
+    "league_id": "6a219be0571490eee9e2af19",
+    "name": "Est\u00e1dio Hail\u00e9 Pinheiro",
+    "nickname": "",
+    "renovation_year": null,
+    "sections": {
+      "arquibancada": {
+        "capacity": 9000,
+        "current_price": 20,
+        "suggested_price": 20
+      },
+      "cadeira": {
+        "capacity": 4000,
+        "current_price": 50,
+        "suggested_price": 50
+      },
+      "camarote": {
+        "capacity": 1000,
+        "current_price": 200,
+        "suggested_price": 200
+      }
+    },
+    "state": "GO",
+    "team_id": "6a20a34b18e37c2c5944ba8d"
+  },
+  {
+    "_id": {
+      "$oid": "6a2434e5779c6ff2f344ba91"
+    },
+    "capacity": 78838,
+    "city": "Rio de Janeiro",
+    "country": "Brasil",
+    "has_skybox": true,
+    "has_vip": true,
+    "league_id": "6a245acd47780c4eb74c970e",
+    "name": "Maracan\u00e3",
+    "renovation_year": 2013,
+    "sections": {
+      "arquibancada": {
+        "capacity": 55000,
+        "current_price": 8,
+        "suggested_price": 8
+      },
+      "cadeira": {
+        "capacity": 20000,
+        "current_price": 23,
+        "suggested_price": 23
+      },
+      "camarote": {
+        "capacity": 3838,
+        "current_price": 90,
+        "suggested_price": 90
+      }
+    },
+    "state": "RJ",
+    "team_id": "6a243498779c6ff2f344ba8d"
+  },
+  {
+    "_id": {
+      "$oid": "6a2434e5779c6ff2f344ba92"
+    },
+    "capacity": 49205,
+    "city": "S\u00e3o Paulo",
+    "country": "Brasil",
+    "has_skybox": true,
+    "has_vip": true,
+    "league_id": "6a245acd47780c4eb74c970e",
+    "name": "Neo Qu\u00edmica Arena",
+    "renovation_year": 2014,
+    "sections": {
+      "arquibancada": {
+        "capacity": 32000,
+        "current_price": 10,
+        "suggested_price": 10
+      },
+      "cadeira": {
+        "capacity": 15000,
+        "current_price": 30,
+        "suggested_price": 30
+      },
+      "camarote": {
+        "capacity": 2205,
+        "current_price": 125,
+        "suggested_price": 125
+      }
+    },
+    "state": "SP",
+    "team_id": "6a243498779c6ff2f344ba8e"
+  },
+  {
+    "_id": {
+      "$oid": "6a2434e5779c6ff2f344ba93"
+    },
+    "capacity": 66795,
+    "city": "S\u00e3o Paulo",
+    "country": "Brasil",
+    "has_skybox": true,
+    "has_vip": true,
+    "league_id": "6a245acd47780c4eb74c970e",
+    "name": "MorumBIS",
+    "renovation_year": 2024,
+    "sections": {
+      "arquibancada": {
+        "capacity": 45000,
+        "current_price": 8,
+        "suggested_price": 8
+      },
+      "cadeira": {
+        "capacity": 18500,
+        "current_price": 25,
+        "suggested_price": 25
+      },
+      "camarote": {
+        "capacity": 3295,
+        "current_price": 100,
+        "suggested_price": 100
+      }
+    },
+    "state": "SP",
+    "team_id": "6a243498779c6ff2f344ba8f"
+  },
+  {
+    "_id": {
+      "$oid": "6a2434e5779c6ff2f344ba94"
+    },
+    "capacity": 17122,
+    "city": "Bragan\u00e7a Paulista",
+    "country": "Brasil",
+    "has_skybox": true,
+    "has_vip": true,
+    "league_id": "6a245acd47780c4eb74c970e",
+    "name": "Nabi Abi Chedid",
+    "renovation_year": 2022,
+    "sections": {
+      "arquibancada": {
+        "capacity": 12000,
+        "current_price": 6,
+        "suggested_price": 6
+      },
+      "cadeira": {
+        "capacity": 4500,
+        "current_price": 15,
+        "suggested_price": 15
+      },
+      "camarote": {
+        "capacity": 622,
+        "current_price": 50,
+        "suggested_price": 50
+      }
+    },
+    "state": "SP",
+    "team_id": "6a243498779c6ff2f344ba90"
+  },
+  {
+    "_id": {
+      "$oid": "6a260837b6515f6d6b44ba97"
+    },
+    "capacity": 68134,
+    "city": "S\u00e3o Petersburgo",
+    "country": "R\u00fassia",
+    "has_skybox": true,
+    "has_vip": true,
+    "league_id": null,
+    "name": "Gazprom Arena",
+    "renovation_year": 2017,
+    "sections": {
+      "arquibancada": {
+        "capacity": 45000,
+        "current_price": 8,
+        "suggested_price": 8
+      },
+      "cadeira": {
+        "capacity": 20000,
+        "current_price": 20,
+        "suggested_price": 20
+      },
+      "camarote": {
+        "capacity": 3134,
+        "current_price": 80,
+        "suggested_price": 80
+      }
+    },
+    "state": "",
+    "team_id": "6a260802b6515f6d6b44ba93"
+  },
+  {
+    "_id": {
+      "$oid": "6a9e2537a62475f4464e0866"
+    },
+    "capacity": 61927,
+    "city": "Belo Horizonte",
+    "country": "Brasil",
+    "has_skybox": true,
+    "has_vip": true,
+    "league_id": null,
+    "name": "Mineir\u00e3o",
+    "nickname": "Cruzeiro",
+    "renovation_year": 2012,
+    "sections": {
+      "arquibancada": {
+        "capacity": 50000,
+        "current_price": 60,
+        "suggested_price": 60
+      },
+      "cadeira": {
+        "capacity": 10000,
+        "current_price": 120,
+        "suggested_price": 120
+      },
+      "camarote": {
+        "capacity": 1927,
+        "current_price": 250,
+        "suggested_price": 250
+      }
+    },
+    "state": "Minas Gerais",
+    "team_id": "6a9e2537a62475f4464e0865"
+  }
+]

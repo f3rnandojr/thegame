@@ -1,0 +1,526 @@
+[
+  {
+    "_id": {
+      "$oid": "6b2c896e2beea6d93182cc89"
+    },
+    "country": "Brasil",
+    "created_at": {
+      "$date": "2026-12-24T02:54:03.314Z"
+    },
+    "division": 1,
+    "name": "Campeonato Brasileiro Serie A 2026",
+    "rounds": [
+      {
+        "matches": [
+          {
+            "away_team_id": "6a9e2537a62475f4464e0865",
+            "home_team_id": "6a243498779c6ff2f344ba8e",
+            "match_id": "6b2c8a1b2beea6d93182ccda",
+            "played": true,
+            "scheduled_date": {
+              "$date": "2026-04-01T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a243498779c6ff2f344ba90",
+            "home_team_id": "6a243498779c6ff2f344ba8f",
+            "match_id": "6b2c8a1c2beea6d93182ccf5",
+            "played": true,
+            "scheduled_date": {
+              "$date": "2026-04-01T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 1,
+        "status": "played"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a9e2537a62475f4464e0865",
+            "home_team_id": "6a243498779c6ff2f344ba8d",
+            "match_id": "6b2c8a4d2beea6d93182cd47",
+            "played": true,
+            "scheduled_date": {
+              "$date": "2026-04-08T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a243498779c6ff2f344ba8f",
+            "home_team_id": "6a243498779c6ff2f344ba8e",
+            "match_id": "6b2c8a4e2beea6d93182cd57",
+            "played": true,
+            "scheduled_date": {
+              "$date": "2026-04-08T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 2,
+        "status": "played"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a243498779c6ff2f344ba90",
+            "home_team_id": "6a243498779c6ff2f344ba8d",
+            "match_id": "6b2c93dbc0c9cf9096afe5b3",
+            "played": true,
+            "scheduled_date": {
+              "$date": "2026-04-15T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a243498779c6ff2f344ba8f",
+            "home_team_id": "6a9e2537a62475f4464e0865",
+            "match_id": "6b2c93dcc0c9cf9096afe5b9",
+            "played": true,
+            "scheduled_date": {
+              "$date": "2026-04-15T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 3,
+        "status": "played"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a243498779c6ff2f344ba8f",
+            "home_team_id": "6a243498779c6ff2f344ba8d",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-04-22T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a243498779c6ff2f344ba8e",
+            "home_team_id": "6a243498779c6ff2f344ba90",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-04-22T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 4,
+        "status": "scheduled"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a243498779c6ff2f344ba8e",
+            "home_team_id": "6a243498779c6ff2f344ba8d",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-04-29T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a9e2537a62475f4464e0865",
+            "home_team_id": "6a243498779c6ff2f344ba90",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-04-29T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 5,
+        "status": "scheduled"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a243498779c6ff2f344ba8e",
+            "home_team_id": "6a9e2537a62475f4464e0865",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-05-06T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a243498779c6ff2f344ba8f",
+            "home_team_id": "6a243498779c6ff2f344ba90",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-05-06T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 6,
+        "status": "scheduled"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a243498779c6ff2f344ba8d",
+            "home_team_id": "6a9e2537a62475f4464e0865",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-05-13T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a243498779c6ff2f344ba8e",
+            "home_team_id": "6a243498779c6ff2f344ba8f",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-05-13T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 7,
+        "status": "scheduled"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a243498779c6ff2f344ba8d",
+            "home_team_id": "6a243498779c6ff2f344ba90",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-05-20T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a9e2537a62475f4464e0865",
+            "home_team_id": "6a243498779c6ff2f344ba8f",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-05-20T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 8,
+        "status": "scheduled"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a243498779c6ff2f344ba8d",
+            "home_team_id": "6a243498779c6ff2f344ba8f",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-05-27T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a243498779c6ff2f344ba90",
+            "home_team_id": "6a243498779c6ff2f344ba8e",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-05-27T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 9,
+        "status": "scheduled"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a243498779c6ff2f344ba8d",
+            "home_team_id": "6a243498779c6ff2f344ba8e",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-06-03T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a243498779c6ff2f344ba90",
+            "home_team_id": "6a9e2537a62475f4464e0865",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-06-03T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 10,
+        "status": "scheduled"
+      }
+    ],
+    "season": "2026",
+    "status": "active",
+    "teams": [
+      "6a243498779c6ff2f344ba8d",
+      "6a243498779c6ff2f344ba8e",
+      "6a243498779c6ff2f344ba8f",
+      "6a243498779c6ff2f344ba90",
+      "6a9e2537a62475f4464e0865"
+    ]
+  },
+  {
+    "_id": {
+      "$oid": "6b2c896e2beea6d93182cc94"
+    },
+    "country": "Brasil",
+    "created_at": {
+      "$date": "2026-12-24T02:54:03.314Z"
+    },
+    "division": 2,
+    "name": "Campeonato Brasileiro Serie B 2026",
+    "rounds": [
+      {
+        "matches": [
+          {
+            "away_team_id": "6a2e0af41424f64a72037e94",
+            "home_team_id": "6a21927ed93b32687c44ba8a",
+            "match_id": "6b2c8a1c2beea6d93182cd10",
+            "played": true,
+            "scheduled_date": {
+              "$date": "2026-04-01T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a2193d4d93b32687c44bab7",
+            "home_team_id": "6a21934cd93b32687c44baa1",
+            "match_id": "6b2c8a1d2beea6d93182cd2b",
+            "played": true,
+            "scheduled_date": {
+              "$date": "2026-04-01T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 1,
+        "status": "played"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a2e0af41424f64a72037e94",
+            "home_team_id": "6a20a34b18e37c2c5944ba8d",
+            "match_id": "6b2c8a4e2beea6d93182cd5e",
+            "played": true,
+            "scheduled_date": {
+              "$date": "2026-04-08T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a21934cd93b32687c44baa1",
+            "home_team_id": "6a21927ed93b32687c44ba8a",
+            "match_id": "6b2c8a4f2beea6d93182cd72",
+            "played": true,
+            "scheduled_date": {
+              "$date": "2026-04-08T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 2,
+        "status": "played"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a2193d4d93b32687c44bab7",
+            "home_team_id": "6a20a34b18e37c2c5944ba8d",
+            "match_id": "6b2c93ddc0c9cf9096afe5bf",
+            "played": true,
+            "scheduled_date": {
+              "$date": "2026-04-15T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a21934cd93b32687c44baa1",
+            "home_team_id": "6a2e0af41424f64a72037e94",
+            "match_id": "6b2c93ddc0c9cf9096afe5c3",
+            "played": true,
+            "scheduled_date": {
+              "$date": "2026-04-15T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 3,
+        "status": "played"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a21934cd93b32687c44baa1",
+            "home_team_id": "6a20a34b18e37c2c5944ba8d",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-04-22T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a21927ed93b32687c44ba8a",
+            "home_team_id": "6a2193d4d93b32687c44bab7",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-04-22T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 4,
+        "status": "scheduled"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a21927ed93b32687c44ba8a",
+            "home_team_id": "6a20a34b18e37c2c5944ba8d",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-04-29T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a2e0af41424f64a72037e94",
+            "home_team_id": "6a2193d4d93b32687c44bab7",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-04-29T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 5,
+        "status": "scheduled"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a21927ed93b32687c44ba8a",
+            "home_team_id": "6a2e0af41424f64a72037e94",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-05-06T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a21934cd93b32687c44baa1",
+            "home_team_id": "6a2193d4d93b32687c44bab7",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-05-06T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 6,
+        "status": "scheduled"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a20a34b18e37c2c5944ba8d",
+            "home_team_id": "6a2e0af41424f64a72037e94",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-05-13T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a21927ed93b32687c44ba8a",
+            "home_team_id": "6a21934cd93b32687c44baa1",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-05-13T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 7,
+        "status": "scheduled"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a20a34b18e37c2c5944ba8d",
+            "home_team_id": "6a2193d4d93b32687c44bab7",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-05-20T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a2e0af41424f64a72037e94",
+            "home_team_id": "6a21934cd93b32687c44baa1",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-05-20T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 8,
+        "status": "scheduled"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a20a34b18e37c2c5944ba8d",
+            "home_team_id": "6a21934cd93b32687c44baa1",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-05-27T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a2193d4d93b32687c44bab7",
+            "home_team_id": "6a21927ed93b32687c44ba8a",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-05-27T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 9,
+        "status": "scheduled"
+      },
+      {
+        "matches": [
+          {
+            "away_team_id": "6a20a34b18e37c2c5944ba8d",
+            "home_team_id": "6a21927ed93b32687c44ba8a",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-06-03T00:00:00Z"
+            }
+          },
+          {
+            "away_team_id": "6a2193d4d93b32687c44bab7",
+            "home_team_id": "6a2e0af41424f64a72037e94",
+            "match_id": null,
+            "played": false,
+            "scheduled_date": {
+              "$date": "2026-06-03T00:00:00Z"
+            }
+          }
+        ],
+        "round_number": 10,
+        "status": "scheduled"
+      }
+    ],
+    "season": "2026",
+    "status": "active",
+    "teams": [
+      "6a20a34b18e37c2c5944ba8d",
+      "6a21927ed93b32687c44ba8a",
+      "6a21934cd93b32687c44baa1",
+      "6a2193d4d93b32687c44bab7",
+      "6a2e0af41424f64a72037e94"
+    ]
+  }
+]

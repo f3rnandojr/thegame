@@ -1,0 +1,16 @@
+from datetime import datetime
+from beanie import Document, Indexed
+
+
+class GameState(Document):
+    world_id: Indexed(str) = "legacy"
+    user_id: str = "default"
+    current_season: int = 2026
+    current_day: int = 1
+    current_phase: str = "preseason"
+    preseason_days: int = 10
+    created_at: datetime = datetime.utcnow()
+    updated_at: datetime = datetime.utcnow()
+
+    class Settings:
+        name = "game_states"

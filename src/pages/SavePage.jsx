@@ -1,0 +1,1362 @@
+import { useEffect, useState } from 'react'
+import { saveAPI, financeAPI, teamsAPI, engineAPI, trainingAPI, playersAPI, playerStatsAPI, youthAcademyAPI, transferAPI, notificationsAPI } from '../services/api'
+import { useMatchStore } from '../store'
+import LeaguePage from './LeaguePage'
+import FinancePage from './FinancePage'
+import TransferSearch from '../components/TransferSearch'
+import NotificationsInbox from '../components/NotificationsInbox'
+import { countUnseen } from '../utils/notificationSeen'
+import FlagBadge from '../components/FlagBadge'
+
+function money(value) {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+    maximumFractionDigits: 0,
+  }).format(Number(value || 0))
+}
+
+function shortDate(value) {
+  if (!value) return '-'
+  return new Date(value).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
+export default function SavePage({ navigate, saveId }) {
+  const [tab, setTab] = useState(saveId ? 'league' : 'load')
+  const [save, setSave] = useState(null)
+  const [saves, setSaves] = useState([])
+  const [roster, setRoster] = useState(null)
+  const [teamLogoUrl, setTeamLogoUrl] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [message, setMessage] = useState('')
+  const [trainingResults, setTrainingResults] = useState(null)
+  const [trainingLoading, setTrainingLoading] = useState(false)
+  const [trainingProgress, setTrainingProgress] = useState(0)
+  const [trainingText, setTrainingText] = useState('')
+  const [trainingStatus, setTrainingStatus] = useState({ available: true, already_trained: false })
+  const [contractModalPlayer, setContractModalPlayer] = useState(null)
+  const [contractAction, setContractAction] = useState('renew')
+  const [contractSalary, setContractSalary] = useState(0)
+  const [contractYears, setContractYears] = useState(1)
+  const [contractSubmitting, setContractSubmitting] = useState(false)
+  const [squadStats, setSquadStats] = useState({})
+  const [statsYear, setStatsYear] = useState(null)
+  const [selectedSquadPlayerId, setSelectedSquadPlayerId] = useState(null)
+  const [squadTeamId, setSquadTeamId] = useState(null)
+  const [squadTeamName, setSquadTeamName] = useState(null)
+  const [squadTeamLogo, setSquadTeamLogo] = useState(null)
+  const [leagueReturnTab, setLeagueReturnTab] = useState('summary')
+  const [matchState, setMatchState] = useState(null)
+  const [academy, setAcademy] = useState(null)
+  const [academyLoading, setAcademyLoading] = useState(false)
+  const [academyMsg, setAcademyMsg] = useState('')
+  const [intakeResult, setIntakeResult] = useState(null)
+  const [unreadNotifications, setUnreadNotifications] = useState(0)
+
+  async function refreshUnreadNotifications() {
+    if (!save?.user_team_id) return
+    try {
+      const res = await notificationsAPI.list({
+        team_id: save.user_team_id,
+        current_round: save.current_round || 1,
+        world_id: save.save_id,
+      })
+      setUnreadNotifications(countUnseen(save.user_team_id, res.data))
+    } catch {
+      // ignore
+    }
+  }
+
+  useEffect(() => {
+    refreshUnreadNotifications()
+  }, [save?.user_team_id, save?.current_round, tab])
+
+  async function loadList() {
+    const res = await saveAPI.list()
+    setSaves(res.data)
+  }
+
+  async function loadSave(id = saveId) {
+    if (!id) {
+      setLoading(false)
+      await loadList()
+      return
+    }
+    setLoading(true)
+    try {
+      const res = await saveAPI.getById(id)
+      setSave(res.data)
+      const worldContext = { world_id: res.data.save_id }
+      const [playersRes, teamRes] = await Promise.all([
+        teamsAPI.getPlayers(res.data.user_team_id, worldContext).catch(() => ({ data: null })),
+        teamsAPI.getById(res.data.user_team_id, worldContext).catch(() => ({ data: null })),
+      ])
+      setRoster(playersRes.data)
+      const logo = teamRes.data?.logo_url || localStorage.getItem(`team_logo_${res.data.user_team_id}`) || null
+      if (logo) setTeamLogoUrl(logo)
+      const statusRes = await trainingAPI.status(
+        res.data.user_team_id,
+        Number(res.data.season) || 2026,
+        Number(res.data.current_round) || 1,
+        res.data.save_id,
+      ).catch(() => ({ data: { available: true, already_trained: false } }))
+      setTrainingStatus(statusRes.data)
+      useMatchStore.getState().setActiveSave(res.data.save_id, res.data.league_id)
+      await loadList()
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function acceptManagerOffer(teamId) {
+    try {
+      const res = await saveAPI.acceptManagerOffer(save.save_id, teamId)
+      setSave(res.data)
+      setMessage(`Você assumiu o ${res.data.user_team_name}.`)
+      await loadSave(save.save_id)
+    } catch (err) {
+      setMessage(err.response?.data?.detail || 'Não foi possível aceitar a proposta.')
+    }
+  }
+
+  useEffect(() => {
+    loadSave()
+  }, [saveId])
+
+  useEffect(() => {
+    if (tab !== 'squad' || !save?.user_team_id) return
+    const targetTeamId = squadTeamId ?? save.user_team_id
+    teamsAPI.getPlayers(targetTeamId, { world_id: save.save_id }).then(res => {
+      if (res.data) setRoster(res.data)
+    }).catch(console.error)
+    if (squadTeamId) {
+      teamsAPI.getById(squadTeamId, { world_id: save.save_id }).then(res => {
+        setSquadTeamLogo(res.data?.logo_url || localStorage.getItem(`team_logo_${squadTeamId}`) || null)
+      }).catch(() => setSquadTeamLogo(null))
+    } else {
+      setSquadTeamLogo(null)
+    }
+    playerStatsAPI.getAll({ team_id: targetTeamId, world_id: save.save_id, ...(statsYear ? { year: statsYear } : {}) })
+      .then(res => {
+        const map = {}
+        ;(Array.isArray(res.data) ? res.data : []).forEach(ps => {
+          if (ps.player_id) map[ps.player_id] = ps.season_stats
+        })
+        setSquadStats(map)
+      }).catch(console.error)
+  }, [tab, save?.user_team_id, squadTeamId, statsYear])
+
+  useEffect(() => {
+    if (tab !== 'youth' || !save?.user_team_id) return
+    youthAcademyAPI.get(save.user_team_id, save.world_id || save.save_id).then(res => setAcademy(res.data)).catch(console.error)
+    setIntakeResult(null)
+    setAcademyMsg('')
+  }, [tab, save?.user_team_id])
+
+  useEffect(() => {
+    if (tab !== 'training' || !save?.save_id) return
+    refreshSaveAndTrainingStatus().catch(console.error)
+  }, [tab, save?.save_id])
+
+  async function refreshSaveAndTrainingStatus() {
+    if (!save?.save_id) return
+    const saveRes = await saveAPI.update(save.save_id, { league_id: save.league_id })
+    setSave(saveRes.data)
+    const statusRes = await trainingAPI.status(
+      saveRes.data.user_team_id,
+      Number(saveRes.data.season) || 2026,
+      Number(saveRes.data.current_round) || 1,
+      saveRes.data.save_id,
+    ).catch(() => ({ data: { available: true, already_trained: false } }))
+    setTrainingStatus(statusRes.data)
+  }
+
+  async function handleLoad(id) {
+    const res = await saveAPI.load(id)
+    useMatchStore.getState().setActiveSave(res.data.save_id, res.data.league_id)
+    navigate('save', { saveId: res.data.save_id })
+  }
+
+  async function handleDelete(id) {
+    await saveAPI.delete(id)
+    if (save?.save_id === id) setSave(null)
+    await loadList()
+  }
+
+  async function handleManualSave() {
+    if (!save?.save_id) return
+    const res = await saveAPI.update(save.save_id, { league_id: save.league_id })
+    setSave(res.data)
+    setMessage('Save atualizado.')
+    setTimeout(() => setMessage(''), 2000)
+  }
+
+  async function refreshRoster() {
+    if (!save?.user_team_id) return
+    const res = await teamsAPI.getPlayers(save.user_team_id, { world_id: save.save_id })
+    if (res.data) setRoster(res.data)
+  }
+
+  function viewTeamSquad(teamId, teamName, teamLogo = null) {
+    setSquadTeamId(teamId)
+    setSquadTeamName(teamName)
+    setSquadTeamLogo(teamLogo || localStorage.getItem(`team_logo_${teamId}`) || null)
+    setSelectedSquadPlayerId(null)
+    setStatsYear(null)
+    setSquadStats({})
+    setTab('squad')
+  }
+
+  function openContractModal(player, action = 'renew') {
+    setContractModalPlayer(player)
+    setContractAction(action)
+    setContractSalary(Math.max(Number(player.salary || 0), 15000))
+    setContractYears(1)
+  }
+
+  function terminationPenalty(player) {
+    if (!player || player.status === 'emprestado') return 0
+    const end = player.contract_end ? new Date(player.contract_end) : null
+    if (!end || Number.isNaN(end.getTime()) || end <= new Date()) return 0
+    const now = new Date()
+    const months = Math.max(1, ((end.getFullYear() - now.getFullYear()) * 12) + end.getMonth() - now.getMonth())
+    return Math.round(months * Number(player.salary || 0) * 4 * 0.5)
+  }
+
+  async function submitContractAction(event) {
+    event?.preventDefault()
+    if (!contractModalPlayer || !save?.user_team_id) return
+    setContractSubmitting(true)
+    try {
+      const playerId = contractModalPlayer._id
+      const payload = { team_id: save.user_team_id }
+      const res = contractAction === 'renew'
+        ? await playersAPI.renew(playerId, { ...payload, salary: Number(contractSalary || 0), years: Number(contractYears || 1) }, save.save_id)
+        : await playersAPI.terminate(playerId, payload, save.save_id)
+      setMessage(res.data?.message || 'Contrato atualizado.')
+      setContractModalPlayer(null)
+      await refreshRoster()
+      setTimeout(() => setMessage(''), 2500)
+    } catch (err) {
+      setMessage(err.response?.data?.detail || 'Nao foi possivel atualizar o contrato.')
+      setTimeout(() => setMessage(''), 3000)
+    } finally {
+      setContractSubmitting(false)
+    }
+  }
+
+  async function handleToggleListedForLoan(player) {
+    try {
+      await transferAPI.setListedForLoan(player._id, !player.listed_for_loan, save?.world_id || save?.save_id)
+      await refreshRoster()
+    } catch (err) {
+      setMessage(err.response?.data?.detail || 'Nao foi possivel atualizar a disponibilidade para emprestimo.')
+      setTimeout(() => setMessage(''), 3000)
+    }
+  }
+
+  async function handleTrainingChange(playerId, regimen) {
+    await engineAPI.updateTraining(playerId, regimen, save?.world_id || save?.save_id)
+    setRoster(prev => {
+      if (!prev) return prev
+      const update = player => player._id === playerId ? { ...player, training_regimen: regimen } : player
+      return {
+        ...prev,
+        starters: (prev.starters ?? []).map(update),
+        bench: (prev.bench ?? []).map(update),
+        unavailable: (prev.unavailable ?? []).map(update),
+      }
+    })
+  }
+
+  function updateRosterPlayers(updater) {
+    setRoster(prev => {
+      if (!prev) return prev
+      return {
+        ...prev,
+        starters: (prev.starters ?? []).map(updater),
+        bench: (prev.bench ?? []).map(updater),
+        unavailable: (prev.unavailable ?? []).map(updater),
+      }
+    })
+  }
+
+  async function handleSuggestTraining() {
+    const players = [...(roster?.starters ?? []), ...(roster?.bench ?? []), ...(roster?.unavailable ?? [])]
+    const updates = {}
+    players.forEach(player => {
+      updates[player._id] = player.age > 30 ? 'LIGHT' : player.age <= 21 ? 'HEAVY' : 'BALANCED'
+    })
+    updateRosterPlayers(player => ({ ...player, training_regimen: updates[player._id] || player.training_regimen || 'BALANCED' }))
+    await Promise.all(players.map(player => engineAPI.updateTraining(player._id, updates[player._id], save?.world_id || save?.save_id).catch(() => null)))
+    setMessage('Treinos sugeridos pela comissao.')
+    setTimeout(() => setMessage(''), 2000)
+  }
+
+  function runTrainingLoading() {
+    const messages = [
+      '[Fisiologia] Analisando desgaste muscular e minutagem do ultimo jogo...',
+      '[Comissao] Separando relatorios de desempenho e notas dos atletas...',
+      '[DM] Avaliando capacidade de regeneracao dos jogadores acima de 30 anos...',
+      '[Preparacao] Aplicando carga de intensidade personalizada para as promessas...',
+      '[Tatico] Consolidando relatorios de evolucao tecnica da semana...',
+    ]
+    setTrainingProgress(0)
+    setTrainingText(messages[0])
+    return new Promise(resolve => {
+      let tick = 0
+      const timer = setInterval(() => {
+        tick += 1
+        setTrainingProgress(Math.min(100, tick * 10))
+        if (tick % 2 === 0) setTrainingText(messages[Math.floor(Math.random() * messages.length)])
+        if (tick >= 10) {
+          clearInterval(timer)
+          resolve()
+        }
+      }, 1000)
+    })
+  }
+
+  async function handleStartTraining() {
+    if (!save?.user_team_id || trainingLoading || !trainingStatus.available) return
+    const players = [...(roster?.starters ?? []), ...(roster?.bench ?? []), ...(roster?.unavailable ?? [])]
+    const regimens = Object.fromEntries(players.map(p => [p._id, p.training_regimen || 'BALANCED']))
+    setTrainingLoading(true)
+    setTrainingResults(null)
+    try {
+      const [res] = await Promise.all([
+        trainingAPI.process({
+          team_id: save.user_team_id,
+          world_id: save.save_id,
+          current_season: Number(save.season) || 2026,
+          current_round: Number(save.current_round) || 1,
+          regimens,
+        }),
+        runTrainingLoading(),
+      ])
+      setTrainingResults(res.data.results ?? [])
+      setTrainingStatus({ available: false, already_trained: true, training_id: res.data.training_id })
+      const refreshed = await teamsAPI.getPlayers(save.user_team_id, { world_id: save.save_id }).catch(() => ({ data: null }))
+      if (refreshed.data) setRoster(refreshed.data)
+    } catch (error) {
+      if (error?.response?.status === 409) {
+        setTrainingStatus({ available: false, already_trained: true })
+        setMessage('Treino ja realizado nesta rodada.')
+        setTimeout(() => setMessage(''), 2200)
+      } else {
+        throw error
+      }
+    } finally {
+      setTrainingLoading(false)
+    }
+  }
+
+  const tabs = [
+    { id: 'league', label: 'Liga' },
+    { id: 'squad', label: 'Elenco' },
+    { id: 'youth', label: 'Base' },
+    { id: 'training', label: 'Treino' },
+    { id: 'finance', label: 'Financeiro' },
+    { id: 'transfers', label: 'Transferências' },
+    { id: 'notifications', label: 'Notificacoes' },
+    { id: 'load', label: 'Save' },
+  ]
+
+  const btnBase = {
+    cursor: 'pointer',
+    fontFamily: 'var(--font-display)',
+    fontWeight: 800,
+    textTransform: 'uppercase',
+    letterSpacing: '0.1em',
+    borderRadius: 6,
+    border: '1px solid rgba(255,255,255,0.1)',
+  }
+
+  if (loading) {
+    return <div style={{ minHeight: '100vh', background: 'var(--bg-primary)', color: 'var(--text-primary)', padding: 24 }}>Carregando save...</div>
+  }
+
+  return (
+    <div style={{ minHeight: '100vh', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}>
+      <div style={{ borderBottom: '1px solid rgba(255,255,255,0.08)', background: 'var(--bg-secondary)' }}>
+        <div style={{ maxWidth: 1400, margin: '0 auto', padding: '18px 24px' }}>
+          <button onClick={() => navigate('menu')} style={{
+            ...btnBase, padding: '7px 14px', background: 'var(--bg-card)', color: 'var(--text-muted)', marginBottom: 16,
+          }}>
+            Voltar
+          </button>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            <div style={{
+              width: 54, height: 54, borderRadius: 8, overflow: 'hidden',
+              background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.12)',
+              display: 'grid', placeItems: 'center',
+              fontFamily: 'var(--font-display)', color: 'var(--text-muted)', fontWeight: 900,
+              flexShrink: 0,
+            }}>
+              {teamLogoUrl
+                ? <img src={teamLogoUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} onError={() => setTeamLogoUrl(null)} />
+                : (save?.user_team_name?.[0] ?? 'S')
+              }
+            </div>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: 26, fontWeight: 900 }}>
+                {save?.user_team_name ?? 'Carregar Save'}
+              </div>
+              <div style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 4 }}>
+                {save ? `Serie B ${save.season} - Rodada ${save.current_round}` : 'Escolha um save para continuar'}
+              </div>
+              <div style={{ color: '#00e676', fontFamily: 'var(--font-display)', fontSize: 13, marginTop: 8 }}>
+                Saldo: {money(save?.balance)}
+              </div>
+            </div>
+            {save && (
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                {matchState?.hasUnplayedMatch && save.manager?.employed && (
+                  <button
+                    onClick={() => matchState.canPlay && navigate('tactics', { leagueId: matchState.leagueId, roundNumber: matchState.roundNumber, saveId: save.save_id })}
+                    disabled={!matchState.canPlay}
+                    style={{
+                      ...btnBase, padding: '10px 20px',
+                      background: matchState.canPlay ? 'linear-gradient(90deg, #00c853, #00e676)' : 'rgba(255,255,255,0.07)',
+                      color: matchState.canPlay ? '#001a0d' : 'var(--text-muted)',
+                      border: 'none',
+                      cursor: matchState.canPlay ? 'pointer' : 'not-allowed',
+                    }}
+                  >
+                    ▶ Jogar Partida
+                  </button>
+                )}
+                <button onClick={handleManualSave} style={{
+                  ...btnBase, padding: '10px 18px', background: '#00e676', color: '#001a0d', border: 'none',
+                }}>
+                  Salvar
+                </button>
+                <button onClick={() => {
+                  useMatchStore.getState().clearActiveSave()
+                  navigate('menu')
+                }} style={{
+                  ...btnBase, padding: '7px 14px', background: 'transparent', color: '#ef5350',
+                  border: '1px solid rgba(239,83,80,0.35)', marginLeft: 8,
+                }}>
+                  Sair
+                </button>
+              </div>
+            )}
+          </div>
+
+          {save?.manager && save?.user_team_id && (
+            <div style={{ marginTop: 16, padding: 14, borderRadius: 8, background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.1)' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 24px', alignItems: 'center' }}>
+                <strong style={{ fontFamily: 'var(--font-display)', textTransform: 'uppercase' }}>
+                  Treinador {save.manager.employed ? 'em atividade' : 'desempregado'}
+                </strong>
+                <span>Reputação: <b>{save.manager.reputation}/100</b></span>
+                <span>Meta: <b>{save.manager.goal_label}</b></span>
+                <span>Diretoria: <b>{save.manager.board_confidence}/100</b></span>
+                <span>Torcida: <b>{save.manager.fan_confidence}/100</b></span>
+              </div>
+              {!save.manager.employed && save.manager.offers?.length > 0 && (
+                <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                  <span style={{ color: 'var(--text-muted)' }}>Propostas:</span>
+                  {save.manager.offers.map(offer => (
+                    <button key={offer.team_id} onClick={() => acceptManagerOffer(offer.team_id)} style={{ ...btnBase, padding: '7px 11px', background: '#00e676', color: '#001a0d', border: 'none' }}>
+                      Assumir {offer.team_name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!!save.manager.history?.length && (
+                <div style={{ marginTop: 10, color: 'var(--text-muted)', fontSize: 12 }}>
+                  Histórico: {save.manager.history.slice(-3).map(item => `${item.event} — ${item.team_name}`).join(' · ')}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: 8, marginTop: 22 }}>
+            {tabs.map(t => (
+              <button key={t.id} onClick={() => { setTab(t.id); setSquadTeamId(null); setSquadTeamName(null); setSquadTeamLogo(null); if (t.id === 'league') setLeagueReturnTab('summary') }} style={{
+                ...btnBase,
+                padding: '11px 18px',
+                background: tab === t.id ? 'var(--bg-primary)' : 'transparent',
+                color: tab === t.id ? 'var(--text-primary)' : 'var(--text-muted)',
+                borderColor: tab === t.id ? '#00e676' : 'transparent',
+                position: 'relative',
+              }}>
+                {t.label}
+                {t.id === 'notifications' && unreadNotifications > 0 && (
+                  <span style={{
+                    position: 'absolute', top: 3, right: 3,
+                    minWidth: 16, height: 16, padding: '0 4px',
+                    borderRadius: 999, background: '#ef5350', color: '#fff',
+                    fontSize: 9, fontWeight: 900, lineHeight: '16px',
+                    display: 'inline-block', textAlign: 'center',
+                  }}>
+                    {unreadNotifications}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          {message && <div style={{ marginTop: 10, color: '#00e676', fontSize: 12 }}>{message}</div>}
+        </div>
+      </div>
+
+      {tab === 'league' && save && (
+        <LeaguePage
+          navigate={navigate}
+          embedded
+          initialLeagueId={save.league_id}
+          initialTab={leagueReturnTab}
+          saveId={save.save_id}
+          onSaveUpdated={setSave}
+          onViewTeamSquad={viewTeamSquad}
+          onMatchStateChange={setMatchState}
+        />
+      )}
+
+      {tab === 'squad' && (() => {
+        const COL = '34px 54px 1fr 48px 64px 50px 42px 58px 52px 50px 46px 34px 34px 90px 90px 120px'
+        const isOpponent = !!squadTeamId
+        const cellMuted = { color: 'var(--text-muted)', fontSize: 11 }
+        const cellNum  = { fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 13 }
+        const allSquadPlayers = [
+          ...(roster?.starters ?? []),
+          ...(roster?.bench ?? []),
+          ...(roster?.unavailable ?? []),
+        ]
+        const byPositions = positions => allSquadPlayers
+          .filter(p => positions.includes(String(p.position || '').toUpperCase()))
+          .sort((a, b) => {
+            const posA = positions.indexOf(String(a.position || '').toUpperCase())
+            const posB = positions.indexOf(String(b.position || '').toUpperCase())
+            if (posA !== posB) return posA - posB
+            return Number(a.jersey_number || 99) - Number(b.jersey_number || 99)
+          })
+        const cardIcon = color => (
+          <span style={{ display: 'inline-block', width: 8, height: 12, borderRadius: 2, background: color }} />
+        )
+        const moraleColor = morale => {
+          if (morale >= 80) return '#00e676'
+          if (morale >= 65) return '#69f0ae'
+          if (morale >= 45) return '#ffd740'
+          if (morale >= 30) return '#ff8a65'
+          return '#ef5350'
+        }
+        const valueTrend = player => {
+          if (player.market_value_trend === 'up') return { icon: '↑', color: '#00e676' }
+          if (player.market_value_trend === 'down') return { icon: '↓', color: '#ef5350' }
+          return { icon: '→', color: '#b0bec5' }
+        }
+        const formatContractEnd = value => {
+          if (!value) return null
+          const end = new Date(value)
+          if (Number.isNaN(end.getTime())) return null
+          return end.toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' })
+        }
+
+        const renderGroup = (title, players, accentColor) => !players.length ? null : [
+          <div key={`hdr-${title}`} style={{
+            padding: '0 0 8px', background: 'transparent',
+            borderTop: 'none', borderBottom: 'none',
+            fontFamily: 'var(--font-display)', fontSize: 15,
+            letterSpacing: 0, color: accentColor, marginTop: 16,
+          }}>{title}</div>,
+          <div key={`cols-${title}`} style={{
+            display: 'grid', gridTemplateColumns: COL,
+            padding: '7px 16px', gap: 0,
+            background: 'rgba(0,230,118,0.05)',
+            color: 'var(--text-muted)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.1em',
+          }}>
+            <span>#</span>
+            <span>Moral</span>
+            <span style={{ paddingLeft: 28 }}>Nome</span>
+            <span>OVR</span>
+            <span>Fisico</span>
+            <span style={{ paddingLeft: 8 }}>Idade</span>
+            <span style={{ paddingLeft: 8 }} title="Jogos">J</span>
+            <span style={{ paddingLeft: 4 }}>Min</span>
+            <span style={{ paddingLeft: 4 }}>Nota</span>
+            <span style={{ paddingLeft: 4 }}>Gols</span>
+            <span style={{ paddingLeft: 4 }}>Ass</span>
+            <span style={{ paddingLeft: 4 }} title="Cartões amarelos">{cardIcon('#ffd740')}</span>
+            <span style={{ paddingLeft: 4 }} title="Cartões vermelhos">{cardIcon('#e53935')}</span>
+            <span>Valor</span>
+            <span>Salário</span>
+            <span>Contrato</span>
+          </div>,
+          ...players.flatMap(p => {
+            const isSelected = selectedSquadPlayerId === p._id
+            const isLoan = p.status === 'emprestado'
+            const loanFrom = p.loan_from_team_name || p.origin_team_name || p.loan_club || ''
+            const loanEnd = (p.loan_end || p.contract_end)
+              ? new Date(p.loan_end || p.contract_end).toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' })
+              : null
+            const contractEnd = formatContractEnd(p.contract_end)
+            const st = squadStats[p._id] || {}
+            const jogos   = st.matches_played ?? 0
+            const minutos = st.minutes_played ?? 0
+            const nota    = st.rating_average ?? 0
+            const notaColor = nota >= 7 ? '#00e676' : nota >= 6 ? '#ffd740' : nota > 0 ? '#ef9a9a' : null
+            const gols    = st.goals ?? 0
+            const ass     = st.assists ?? 0
+            const am      = st.yellow_cards ?? 0
+            const av      = st.red_cards ?? 0
+            const num     = p.jersey_number || 0
+            const morale = Number(p.morale ?? Math.round(Number(p.moral || 6.5) * 10))
+            const trend = valueTrend(p)
+            const rows = [
+              <div
+                key={p._id}
+                onClick={() => setSelectedSquadPlayerId(isSelected ? null : p._id)}
+                style={{
+                  display: 'grid', gridTemplateColumns: COL,
+                  alignItems: 'center', padding: '9px 16px',
+                  borderBottom: isSelected ? 'none' : '1px solid rgba(255,255,255,0.04)',
+                  cursor: 'pointer',
+                  background: isSelected ? 'rgba(255,255,255,0.04)' : 'rgba(0,18,24,0.65)',
+                  gap: 0,
+                  transition: 'background 0.1s',
+                }}
+              >
+                <span style={{ ...cellMuted, fontSize: 12 }}>{num > 0 ? num : '-'}</span>
+                <span title={p.morale_status || `${morale}%`} style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                  <span style={{ width: 28, height: 5, borderRadius: 999, background: 'rgba(255,255,255,0.08)', overflow: 'hidden', display: 'inline-block' }}>
+                    <span style={{ display: 'block', height: '100%', width: `${Math.max(0, Math.min(100, morale))}%`, background: moraleColor(morale) }} />
+                  </span>
+                  <span style={{ ...cellNum, color: moraleColor(morale), fontSize: 11 }}>{morale}</span>
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                  <FlagBadge code={p.nationality_code} nationality={p.nationality} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</div>
+                    {isLoan && (
+                      <div style={{ fontSize: 10, color: '#ffd740', fontFamily: 'var(--font-display)' }}>
+                        {loanFrom || 'Emprestado'}{loanEnd ? ` · ${loanEnd}` : ''}
+                      </div>
+                    )}
+                    {!isLoan && contractEnd && (
+                      <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-display)' }}>
+                        Contrato: {contractEnd}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <span style={{ ...cellNum, color: '#00e676', paddingLeft: 8, display: 'flex', alignItems: 'baseline', gap: 4, whiteSpace: 'nowrap' }}>
+                  {Math.round(Number(p.overall || 0))}
+                  {Number(p.potential || 0) > Math.round(Number(p.overall || 0)) && (
+                    <span title="Potencial" style={{ color: '#69f0ae', fontSize: 10, fontWeight: 700 }}>
+                      {'>'} {Math.round(Number(p.potential))}
+                    </span>
+                  )}
+                </span>
+                <span style={{ ...cellNum, color: Number(p.stamina ?? 100) < 55 ? '#ef9a9a' : '#00e676', paddingLeft: 4 }}>{Math.round(Number(p.stamina ?? 100))}%</span>
+                <span style={{ ...cellMuted, paddingLeft: 8 }}>{p.age ?? '-'}</span>
+                <span style={{ ...cellNum, color: jogos > 0 ? 'var(--text-primary)' : 'var(--text-muted)', paddingLeft: 8 }}>{jogos}</span>
+                <span style={{ ...cellNum, color: minutos > 0 ? 'var(--text-primary)' : 'var(--text-muted)', paddingLeft: 4 }}>{minutos > 0 ? minutos : '-'}</span>
+                <span style={{ ...cellNum, color: notaColor ?? 'var(--text-muted)', paddingLeft: 4 }}>{nota > 0 ? nota.toFixed(1) : '-'}</span>
+                <span style={{ ...cellNum, color: gols > 0 ? '#00e676' : 'var(--text-muted)', paddingLeft: 4 }}>{gols}</span>
+                <span style={{ ...cellNum, color: ass > 0 ? '#69f0ae' : 'var(--text-muted)', paddingLeft: 4 }}>{ass}</span>
+                <span style={{ ...cellNum, color: am > 0 ? '#ffd740' : 'var(--text-muted)', paddingLeft: 4 }}>{am}</span>
+                <span style={{ ...cellNum, color: av > 0 ? '#ef9a9a' : 'var(--text-muted)', paddingLeft: 4 }}>{av}</span>
+                <span style={{ ...cellNum, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-start', whiteSpace: 'nowrap' }}>
+                  {money(p.market_value)}
+                  <span title={`Valor anterior: ${money(p.market_value_previous || p.market_value)}`} style={{ color: trend.color, fontSize: 14, lineHeight: 1 }}>{trend.icon}</span>
+                </span>
+                <span style={{ ...cellNum, color: '#ffd740', whiteSpace: 'nowrap' }}>{money(Number(p.salary ?? 0))}</span>
+                <span style={{ ...cellNum, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{contractEnd || '-'}</span>
+              </div>,
+            ]
+            if (isSelected) {
+              const attributes = p.attributes || {}
+              const passing = Number(attributes.passing ?? 0)
+              const tackling = Number(attributes.tackling ?? 0)
+              const defending = Number(attributes.defending ?? 0)
+              const dribbling = Number(attributes.dribbling ?? 0)
+              const pace = Number(attributes.pace ?? 0)
+              const physical = Number(attributes.physical ?? 0)
+              const composure = Number(attributes.composure ?? 0)
+              const potential = Number(p.potential ?? 0)
+              const growthRate = Number(p.growth_rate ?? 0)
+              const passesAttempted = Number(st.passes_attempted ?? 0)
+              const passesCompleted = Number(st.passes_completed ?? 0)
+              const wrongPasses = Math.max(0, passesAttempted - passesCompleted)
+              const passAccuracy = passesAttempted > 0 ? ((passesCompleted / passesAttempted) * 100) : 0
+              const tacklesCompleted = Number(st.tackles_completed ?? 0)
+              const foulsCommitted = Number(st.fouls_committed ?? 0)
+              const shots = Number(st.shots ?? 0)
+              const rating = Number(st.rating_average ?? 0)
+              const goals = Number(st.goals ?? 0)
+              const assists = Number(st.assists ?? 0)
+
+              rows.push(
+                <div key={`${p._id}-exp`} style={{
+                  padding: '12px 16px 12px 60px',
+                  borderBottom: '1px solid rgba(255,255,255,0.04)',
+                  display: 'flex', flexDirection: 'column', gap: 12,
+                  background: 'rgba(255,255,255,0.03)',
+                }}>
+                  <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Moral: <span style={{ color: moraleColor(morale), fontFamily: 'var(--font-display)', fontWeight: 900, marginLeft: 4 }}>{morale}%</span>
+                    </span>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{p.position}</span>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Perfil: <span style={{ color: '#00e676', fontFamily: 'var(--font-display)', fontWeight: 900, marginLeft: 4 }}>{Math.round(p.overall || 0)}</span>
+                    </span>
+                    {potential > 0 && (
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        Potencial: <span style={{ color: '#69f0ae', fontFamily: 'var(--font-display)', fontWeight: 900, marginLeft: 4 }}>{potential}</span>
+                      </span>
+                    )}
+                    {contractEnd && (
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        Contrato: <span style={{ color: '#ffd740', fontFamily: 'var(--font-display)', fontWeight: 900, marginLeft: 4 }}>{contractEnd}</span>
+                      </span>
+                    )}
+                    <span style={{ fontSize: 11, color: trend.color, fontFamily: 'var(--font-display)', fontWeight: 800 }}>
+                      {trend.icon} {money(p.market_value)}
+                    </span>
+                    {!isOpponent && (
+                      <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+                        {isLoan
+                          ? <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Emprestado — sem ações de contrato</span>
+                          : <>
+                            <button onClick={e => { e.stopPropagation(); openContractModal(p, 'renew') }} style={{
+                              ...btnBase, padding: '5px 14px', fontSize: 10,
+                              background: 'rgba(0,230,118,0.1)', color: '#00e676', borderColor: 'rgba(0,230,118,0.25)',
+                            }}>Renovar</button>
+                            <button onClick={e => { e.stopPropagation(); openContractModal(p, 'terminate') }} style={{
+                              ...btnBase, padding: '5px 14px', fontSize: 10,
+                              background: 'rgba(239,83,80,0.08)', color: '#ef9a9a', borderColor: 'rgba(239,83,80,0.22)',
+                            }}>Rescindir</button>
+                            <button
+                              onClick={e => { e.stopPropagation(); handleToggleListedForLoan(p) }}
+                              title="Sinaliza a outros clubes que o jogador pode ser emprestado"
+                              style={{
+                                ...btnBase, padding: '5px 14px', fontSize: 10,
+                                background: p.listed_for_loan ? 'rgba(255,215,64,0.14)' : 'rgba(255,255,255,0.04)',
+                                color: p.listed_for_loan ? '#ffd740' : 'var(--text-muted)',
+                                borderColor: p.listed_for_loan ? 'rgba(255,215,64,0.35)' : 'rgba(255,255,255,0.1)',
+                              }}
+                            >{p.listed_for_loan ? 'Disponível p/ Empréstimo ✓' : 'Disponibilizar p/ Empréstimo'}</button>
+                          </>
+                        }
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8 }}>
+                    {[
+                      ['Passe', passing],
+                      ['Desarme', tackling],
+                      ['Defesa', defending],
+                      ['Drible', dribbling],
+                      ['Pace', pace],
+                      ['Físico', physical],
+                      ['Cérebro', composure],
+                    ].map(([label, value]) => (
+                      <div key={label} style={{
+                        background: 'rgba(0,0,0,0.22)', border: '1px solid rgba(255,255,255,0.08)',
+                        borderRadius: 6, padding: '8px 10px', minHeight: 58,
+                      }}>
+                        <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 5 }}>{label}</div>
+                        <div style={{ fontFamily: 'var(--font-display)', fontWeight: 900, fontSize: 18, color: '#00e676' }}>{Math.round(Number(value || 0))}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
+                    <div style={{ background: 'rgba(0,0,0,0.22)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 6, padding: '8px 10px' }}>
+                      <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>Passe</div>
+                      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, color: '#69f0ae', fontSize: 13 }}>
+                        {passesAttempted > 0 ? `${passesCompleted} certos / ${wrongPasses} errados` : 'Sem registro'}
+                      </div>
+                      <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>{passesAttempted > 0 ? `${passAccuracy.toFixed(1)}% de precisão` : 'Nenhum passe registrado'}</div>
+                    </div>
+                    <div style={{ background: 'rgba(0,0,0,0.22)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 6, padding: '8px 10px' }}>
+                      <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>Desarmes</div>
+                      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, color: '#ffd740', fontSize: 13 }}>{tacklesCompleted} desarmes</div>
+                      <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>{foulsCommitted} faltas cometidas</div>
+                    </div>
+                    <div style={{ background: 'rgba(0,0,0,0.22)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 6, padding: '8px 10px' }}>
+                      <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>Evolução</div>
+                      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, color: '#00e676', fontSize: 13 }}>{potential > 0 ? `${potential} potencial` : 'Sem potencial cadastrado'}</div>
+                      <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>{growthRate > 0 ? `Crescimento: ${growthRate.toFixed(2)}/mês` : 'Sem projeção de crescimento'}</div>
+                    </div>
+                    <div style={{ background: 'rgba(0,0,0,0.22)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 6, padding: '8px 10px' }}>
+                      <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>Temporada</div>
+                      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, color: '#00e676', fontSize: 13 }}>{jogos} jogos • {minutos} min</div>
+                      <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>{rating > 0 ? `Nota média ${rating.toFixed(1)} • ${gols} gol(s) • ${assists} assist.` : 'Ainda sem dados da temporada'}</div>
+                    </div>
+                  </div>
+                </div>
+              )
+            }
+            return rows
+          }),
+        ]
+
+        return (
+          <div style={{ maxWidth: 1180, margin: '0 auto', padding: 24 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                {isOpponent && (
+                  <button
+                    onClick={() => { setSquadTeamId(null); setSquadTeamName(null); setSquadTeamLogo(null); setLeagueReturnTab('standings'); setTab('league') }}
+                    style={{ ...btnBase, padding: '6px 14px', fontSize: 11, background: 'var(--bg-card)', color: 'var(--text-muted)' }}
+                  >← Classificação</button>
+                )}
+                {isOpponent && squadTeamLogo && (
+                  <img
+                    src={squadTeamLogo}
+                    alt=""
+                    style={{ width: 35, height: 35, objectFit: 'contain', flexShrink: 0 }}
+                    onError={e => { e.currentTarget.style.display = 'none' }}
+                  />
+                )}
+                <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, textTransform: 'uppercase', margin: 0 }}>
+                  {isOpponent && squadTeamName ? squadTeamName : 'Elenco'}
+                </h2>
+              </div>
+              {!isOpponent && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-display)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Temporada:</span>
+                  {[null, 2026].map(y => (
+                    <button key={y ?? 'atual'} onClick={() => { setStatsYear(y); setSelectedSquadPlayerId(null) }} style={{
+                      ...btnBase, fontSize: 10, padding: '4px 12px',
+                      background: statsYear === y ? 'rgba(0,230,118,0.1)' : 'var(--bg-card)',
+                      color: statsYear === y ? '#00e676' : 'var(--text-muted)',
+                      borderColor: statsYear === y ? 'rgba(0,230,118,0.3)' : 'rgba(255,255,255,0.08)',
+                    }}>{y === null ? 'Atual' : y}</button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div style={{ background: 'transparent', border: 'none', borderRadius: 0, overflow: 'visible' }}>
+              <div style={{
+                display: 'none', gridTemplateColumns: COL,
+                padding: '7px 16px', gap: 0,
+                color: 'var(--text-muted)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.1em',
+                borderBottom: '1px solid rgba(255,255,255,0.08)',
+              }}>
+                <span>#</span>
+                <span style={{ paddingLeft: 28 }}>Nome</span>
+                <span style={{ paddingLeft: 8 }}>Idade</span>
+                <span style={{ paddingLeft: 8 }} title="Jogos">J</span>
+                <span style={{ paddingLeft: 4 }}>Min</span>
+                <span style={{ paddingLeft: 4 }}>Gols</span>
+                <span style={{ paddingLeft: 4 }}>Ass</span>
+                <span style={{ paddingLeft: 4 }} title="Cartões amarelos">{cardIcon('#ffd740')}</span>
+                <span style={{ paddingLeft: 4 }} title="Cartões vermelhos">{cardIcon('#e53935')}</span>
+              </div>
+              {renderGroup('Goleiros', byPositions(['GK']), 'var(--text-primary)')}
+              {renderGroup('Defensores', byPositions(['CB', 'LB', 'RB']), 'var(--text-primary)')}
+              {renderGroup('Meio-campistas', byPositions(['CDM', 'CM', 'CAM']), 'var(--text-primary)')}
+              {renderGroup('Atacantes', byPositions(['LW', 'RW', 'ST']), 'var(--text-primary)')}
+            </div>
+          </div>
+        )
+      })()}
+
+      {tab === 'youth' && (() => {
+        const LEVELS = ['basico', 'adequado', 'bom', 'excelente', 'top']
+        const LEVEL_LABELS = { basico: 'Básico', adequado: 'Adequado', bom: 'Bom', excelente: 'Excelente', top: 'World-Class' }
+        const LEVEL_COLOR = { basico: '#78909c', adequado: '#42a5f5', bom: '#66bb6a', excelente: '#ffa726', top: '#ef5350' }
+        const allLevels = academy?.all_levels || {}
+        const currentLevel = academy?.level || 'basico'
+        const currentIdx = LEVELS.indexOf(currentLevel)
+
+        async function handleUpgrade(toLevel) {
+          if (academyLoading) return
+          setAcademyLoading(true)
+          setAcademyMsg('')
+          try {
+            const res = await youthAcademyAPI.upgrade(save.user_team_id, toLevel, save.world_id || save.save_id)
+            setAcademy(res.data.academy)
+            setAcademyMsg(`Upgrade realizado! Custo: R$ ${res.data.upgrade_cost.toLocaleString('pt-BR')}`)
+          } catch (err) {
+            setAcademyMsg(err.response?.data?.detail || 'Erro ao fazer upgrade.')
+          } finally {
+            setAcademyLoading(false)
+            setTimeout(() => setAcademyMsg(''), 3000)
+          }
+        }
+
+        async function handleIntake() {
+          if (academyLoading) return
+          setAcademyLoading(true)
+          setAcademyMsg('')
+          setIntakeResult(null)
+          try {
+            const season = Number(save?.season || 2027)
+            const res = await youthAcademyAPI.generateIntake(save.user_team_id, season, save.world_id || save.save_id)
+            setIntakeResult(res.data)
+            const refreshed = await youthAcademyAPI.get(save.user_team_id, save.world_id || save.save_id)
+            setAcademy(refreshed.data)
+          } catch (err) {
+            setAcademyMsg(err.response?.data?.detail || 'Erro ao gerar fornada.')
+          } finally {
+            setAcademyLoading(false)
+          }
+        }
+
+        return (
+          <div style={{ maxWidth: 900, margin: '0 auto', padding: 24 }}>
+            <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, textTransform: 'uppercase', marginBottom: 24 }}>Categoria de Base</h2>
+
+            {/* ── Current level card ── */}
+            <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 10, padding: 24, marginBottom: 20 }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16 }}>
+                <div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-display)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 6 }}>Nível atual</div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span style={{
+                      fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 900,
+                      color: LEVEL_COLOR[currentLevel] || '#00e676',
+                    }}>{LEVEL_LABELS[currentLevel]}</span>
+                    {/* level dots */}
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      {LEVELS.map((l, i) => (
+                        <div key={l} style={{ width: 8, height: 8, borderRadius: '50%', background: i <= currentIdx ? LEVEL_COLOR[currentLevel] : 'rgba(255,255,255,0.15)' }} />
+                      ))}
+                    </div>
+                  </div>
+                  <div style={{ marginTop: 14, display: 'flex', gap: 24, flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-display)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Custo Mensal</div>
+                      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 16, color: '#ef9a9a', marginTop: 4 }}>
+                        R$ {(academy?.monthly_cost || 0).toLocaleString('pt-BR')}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-display)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Scout</div>
+                      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 16, color: '#ffd740', marginTop: 4 }}>
+                        {academy?.scout_rating || 0}/100
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-display)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>OVR dos jovens</div>
+                      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 16, color: '#00e676', marginTop: 4 }}>
+                        {academy?.ovr_range?.[0]}–{academy?.ovr_range?.[1]}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-display)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Potencial máx</div>
+                      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 16, color: '#69f0ae', marginTop: 4 }}>
+                        {academy?.max_potential}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Intake button */}
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
+                  <button
+                    onClick={handleIntake}
+                    disabled={academyLoading || academy?.last_intake_season === Number(save?.season || 2027)}
+                    style={{
+                      ...btnBase, padding: '12px 22px', background: '#00e676', color: '#001a0d', border: 'none',
+                      opacity: (academyLoading || academy?.last_intake_season === Number(save?.season || 2027)) ? 0.45 : 1,
+                    }}
+                  >
+                    {academy?.last_intake_season === Number(save?.season || 2027) ? 'Fornada já gerada' : 'Gerar Fornada'}
+                  </button>
+                  {academy?.last_intake_season && (
+                    <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                      Última fornada: temporada {academy.last_intake_season}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {academyMsg && <div style={{ marginTop: 14, fontSize: 12, color: academyMsg.startsWith('Erro') ? '#ef9a9a' : '#00e676', fontFamily: 'var(--font-display)' }}>{academyMsg}</div>}
+            </div>
+
+            {/* ── Upgrade levels ── */}
+            <div style={{ fontFamily: 'var(--font-display)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--text-muted)', marginBottom: 10 }}>Planos de Investimento</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 10, marginBottom: 24 }}>
+              {LEVELS.map((lvl, i) => {
+                const cfg = allLevels[lvl] || {}
+                const isCurrent = lvl === currentLevel
+                const isLocked = i < currentIdx
+                const isNext = i === currentIdx + 1
+                const upgradeCost = cfg.monthly_cost * 6
+                return (
+                  <div key={lvl} style={{
+                    background: isCurrent ? `rgba(${lvl === 'top' ? '239,83,80' : '0,230,118'},0.07)` : 'var(--bg-card)',
+                    border: `1px solid ${isCurrent ? LEVEL_COLOR[lvl] : 'rgba(255,255,255,0.07)'}`,
+                    borderRadius: 8, padding: 14,
+                    opacity: isLocked ? 0.45 : 1,
+                  }}>
+                    <div style={{ fontFamily: 'var(--font-display)', fontSize: 11, fontWeight: 900, color: LEVEL_COLOR[lvl], textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>
+                      {LEVEL_LABELS[lvl]}
+                      {isCurrent && <span style={{ marginLeft: 6, fontSize: 9, color: '#00e676', background: 'rgba(0,230,118,0.15)', padding: '2px 5px', borderRadius: 3 }}>ATUAL</span>}
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>OVR {cfg.ovr_min}–{cfg.ovr_max}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Pot. {cfg.max_potential}</div>
+                    <div style={{ fontSize: 12, color: '#ef9a9a', fontFamily: 'var(--font-display)', fontWeight: 700, marginBottom: 10 }}>
+                      R$ {(cfg.monthly_cost || 0).toLocaleString('pt-BR')}/mês
+                    </div>
+                    {isNext && (
+                      <button
+                        onClick={() => handleUpgrade(lvl)}
+                        disabled={academyLoading}
+                        style={{ ...btnBase, width: '100%', padding: '7px 0', fontSize: 9, background: 'rgba(0,230,118,0.1)', color: '#00e676', borderColor: 'rgba(0,230,118,0.3)' }}
+                      >
+                        Upgrade<br />
+                        <span style={{ fontWeight: 400, fontSize: 9 }}>R$ {upgradeCost.toLocaleString('pt-BR')}</span>
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+
+            {/* ── Intake results ── */}
+            {intakeResult && (
+              <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(0,230,118,0.2)', borderRadius: 10, padding: 20 }}>
+                <div style={{ fontFamily: 'var(--font-display)', fontSize: 13, color: '#00e676', marginBottom: 14, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                  Fornada {intakeResult.season} — {intakeResult.count} jogadores promovidos
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 56px 52px 52px', gap: 0, padding: '5px 12px', fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                  <span>Nome</span><span>Pos</span><span>OVR</span><span>Pot</span>
+                </div>
+                {intakeResult.players.map(p => (
+                  <div key={p.id} style={{ display: 'grid', gridTemplateColumns: '1fr 56px 52px 52px', gap: 0, padding: '9px 12px', borderBottom: '1px solid rgba(255,255,255,0.04)', alignItems: 'center' }}>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 600 }}>{p.name}</div>
+                      <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{p.age} anos</div>
+                    </div>
+                    <span style={{ fontFamily: 'var(--font-display)', color: 'var(--text-muted)', fontSize: 12 }}>{p.position}</span>
+                    <span style={{ fontFamily: 'var(--font-display)', fontWeight: 900, color: '#00e676' }}>{p.overall}</span>
+                    <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, color: '#69f0ae' }}>{p.potential}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      })()}
+
+      {tab === 'training' && (
+        <div style={{ maxWidth: 1160, margin: '0 auto', padding: 24 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
+            <div>
+              <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, textTransform: 'uppercase', margin: 0 }}>Treino</h2>
+              <div style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 6 }}>
+                Carga semanal, evolucao tecnica, recuperacao fisica e risco de lesao.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button onClick={handleSuggestTraining} disabled={!roster || trainingLoading} style={{
+                ...btnBase, padding: '11px 16px', background: 'var(--bg-card)', color: 'var(--text-primary)',
+              }}>
+                Sugerir Treino
+              </button>
+              <button onClick={handleStartTraining} disabled={!roster || trainingLoading || !trainingStatus.available} style={{
+                ...btnBase, padding: '11px 18px', background: '#00e676', color: '#001a0d', border: 'none',
+                opacity: (trainingLoading || !trainingStatus.available) ? 0.55 : 1,
+              }}>
+                {trainingStatus.available ? 'Iniciar Treino' : 'Treino Realizado'}
+              </button>
+            </div>
+          </div>
+
+          {!trainingStatus.available && (
+            <div style={{
+              background: 'rgba(79,195,247,0.08)',
+              border: '1px solid rgba(79,195,247,0.22)',
+              borderRadius: 8,
+              padding: 12,
+              marginBottom: 18,
+              color: '#4fc3f7',
+              fontSize: 12,
+            }}>
+              Treino desta rodada ja foi realizado. Novo treino ficara disponivel apos avancar para a proxima rodada.
+            </div>
+          )}
+
+          {trainingLoading && (
+            <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(0,230,118,0.25)', borderRadius: 8, padding: 16, marginBottom: 18 }}>
+              <div style={{ color: '#00e676', fontFamily: 'var(--font-display)', fontSize: 12, textTransform: 'uppercase', marginBottom: 10 }}>
+                Processando treino semanal
+              </div>
+              <div style={{ height: 8, background: 'rgba(255,255,255,0.08)', borderRadius: 99, overflow: 'hidden', marginBottom: 10 }}>
+                <div style={{ width: `${trainingProgress}%`, height: '100%', background: '#00e676', transition: 'width 0.8s ease' }} />
+              </div>
+              <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{trainingText}</div>
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))', gap: 14 }}>
+            {[...(roster?.starters ?? []), ...(roster?.bench ?? []), ...(roster?.unavailable ?? [])].map(player => {
+              const stamina = Number(player.stamina ?? 100)
+              const regimen = player.training_regimen || 'BALANCED'
+              const risk =
+                player.is_injured ? 'DM' :
+                regimen === 'HEAVY' && (stamina < 60 || player.age > 30) ? 'Alto' :
+                regimen === 'BALANCED' && stamina < 40 ? 'Medio' :
+                regimen === 'HEAVY' ? 'Moderado' : 'Baixo'
+              const riskColor = risk === 'Alto' ? '#ff4444' : risk === 'Medio' || risk === 'Moderado' ? '#ffaa00' : risk === 'DM' ? '#ef9a9a' : '#00e676'
+              return (
+                <div key={player._id} style={{
+                  background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8, padding: 14,
+                  opacity: player.is_injured ? 0.75 : 1,
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginBottom: 10 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {player.name}
+                      </div>
+                      <div style={{ color: 'var(--text-muted)', fontSize: 11, marginTop: 3 }}>
+                        {player.position} - {player.age} anos
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ color: '#00e676', fontFamily: 'var(--font-display)', fontWeight: 900 }}>{Number(player.overall || 0).toFixed(1)}</div>
+                      <div style={{ color: stamina < 45 ? '#ef9a9a' : '#00e676', fontSize: 11 }}>{Math.round(stamina)}%</div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 82px', gap: 10, alignItems: 'center' }}>
+                    <select
+                      disabled={player.is_injured || trainingLoading}
+                      value={regimen}
+                      onChange={e => handleTrainingChange(player._id, e.target.value)}
+                      style={{
+                        background: 'rgba(0,0,0,0.25)', color: 'var(--text-primary)',
+                        border: '1px solid rgba(255,255,255,0.12)', borderRadius: 5,
+                        padding: '8px 9px', fontFamily: 'var(--font-display)', fontSize: 12,
+                      }}
+                    >
+                      <option value="LIGHT">Leve</option>
+                      <option value="BALANCED">Balanceado</option>
+                      <option value="HEAVY">Pesado</option>
+                    </select>
+                    <div style={{ color: riskColor, fontFamily: 'var(--font-display)', fontSize: 11, fontWeight: 900, textAlign: 'right', textTransform: 'uppercase' }}>
+                      {risk}
+                    </div>
+                  </div>
+                  {player.unavailable_reason && (
+                    <div style={{ marginTop: 8, color: '#ef9a9a', fontSize: 11 }}>{player.unavailable_reason}</div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+
+          {trainingResults && (
+            <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 500, display: 'grid', placeItems: 'center', padding: 24 }}>
+              <div style={{ width: 'min(860px, 100%)', maxHeight: '86vh', overflowY: 'auto', background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: 20 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                  <h3 style={{ fontFamily: 'var(--font-display)', textTransform: 'uppercase', margin: 0 }}>Relatorio de Treino</h3>
+                  <button onClick={() => setTrainingResults(null)} style={{ ...btnBase, padding: '8px 12px', background: 'transparent', color: 'var(--text-muted)' }}>Fechar</button>
+                </div>
+
+                {[
+                  ['Departamento Medico', trainingResults.filter(r => r.status === 'INJURED'), '#ff4444', r => `${r.player_name} lesionou no treino ${r.regimen.toLowerCase()} e desfalca por ${r.injury_duration} rodada(s).`],
+                  ['Evolucao Semanal', trainingResults.filter(r => r.status === 'EVOLVED'), '#00e676', r => `${r.player_name}: ${Number(r.ovr_before).toFixed(2)} -> ${Number(r.ovr_after).toFixed(2)}`],
+                  ['Monitoramento de Energia', trainingResults.filter(r => r.regimen === 'LIGHT' && r.stamina_after - r.stamina_before >= 12), '#4fc3f7', r => `${r.player_name}: fisico ${r.stamina_before}% -> ${r.stamina_after}%`],
+                ].map(([title, items, color, formatter]) => (
+                  <div key={title} style={{ marginBottom: 18 }}>
+                    <div style={{ color, fontFamily: 'var(--font-display)', textTransform: 'uppercase', fontSize: 13, marginBottom: 8 }}>
+                      {title} ({items.length})
+                    </div>
+                    {items.length === 0 ? (
+                      <div style={{ color: 'var(--text-muted)', fontSize: 12, padding: '8px 0' }}>Nenhum registro.</div>
+                    ) : items.map(item => (
+                      <div key={`${title}-${item.player_id}`} style={{ borderTop: '1px solid rgba(255,255,255,0.06)', padding: '9px 0', color: 'var(--text-primary)', fontSize: 13 }}>
+                        {formatter(item)}
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'finance' && (
+        <FinancePage
+          navigate={navigate}
+          embedded
+          leagueId={save?.league_id}
+          currentRound={save?.current_round}
+          saveId={save?.save_id}
+        />
+      )}
+
+      {tab === 'transfers' && (
+        <TransferSearch userTeamId={save?.user_team_id} leagueId={save?.league_id} worldId={save?.world_id || save?.save_id} />
+      )}
+
+      {tab === 'notifications' && (
+        <NotificationsInbox
+          teamId={save?.user_team_id}
+          currentRound={save?.current_round}
+          worldId={save?.save_id}
+          onChange={setUnreadNotifications}
+          onManageContract={playerId => {
+            const players = [...(roster?.starters ?? []), ...(roster?.bench ?? []), ...(roster?.unavailable ?? [])]
+            const player = players.find(p => p._id === playerId)
+            if (player) {
+              setTab('squad')
+              setSquadTeamId(null)
+              setSquadTeamName(null)
+              setSquadTeamLogo(null)
+              openContractModal(player, 'renew')
+            }
+          }}
+        />
+      )}
+
+      {contractModalPlayer && (
+        <>
+          <div
+            onClick={() => !contractSubmitting && setContractModalPlayer(null)}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 800 }}
+          />
+          <form
+            onSubmit={submitContractAction}
+            style={{
+              position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%,-50%)',
+              zIndex: 801, width: 'min(520px, calc(100vw - 32px))',
+              background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.12)',
+              borderRadius: 8, overflow: 'hidden', boxShadow: '0 18px 60px rgba(0,0,0,0.55)',
+            }}
+          >
+            <div style={{ padding: 18, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 900, textTransform: 'uppercase' }}>
+                {contractAction === 'renew' ? 'Renovar contrato' : 'Rescindir contrato'}
+              </div>
+              <div style={{ marginTop: 6, color: 'var(--text-muted)', fontSize: 12 }}>
+                {contractModalPlayer.name} - {contractModalPlayer.position} - OVR {Math.round(Number(contractModalPlayer.overall || 0))}
+              </div>
+              <div style={{ marginTop: 4, color: '#ffd740', fontFamily: 'var(--font-display)', fontSize: 12 }}>
+                {contractModalPlayer.status === 'emprestado'
+                  ? `Emprestado ate ${contractModalPlayer.loan_end ? shortDate(contractModalPlayer.loan_end) : '-'}`
+                  : `Contrato ate ${contractModalPlayer.contract_end ? shortDate(contractModalPlayer.contract_end) : '-'}`}
+              </div>
+            </div>
+
+            <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => setContractAction('renew')}
+                  style={{
+                    ...btnBase, flex: 1, padding: '10px',
+                    background: contractAction === 'renew' ? '#00e676' : 'transparent',
+                    color: contractAction === 'renew' ? '#001a0d' : 'var(--text-muted)',
+                    borderColor: contractAction === 'renew' ? '#00e676' : 'rgba(255,255,255,0.12)',
+                  }}
+                >
+                  Renovar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setContractAction('terminate')}
+                  style={{
+                    ...btnBase, flex: 1, padding: '10px',
+                    background: contractAction === 'terminate' ? '#ef5350' : 'transparent',
+                    color: contractAction === 'terminate' ? '#190707' : '#ef9a9a',
+                    borderColor: contractAction === 'terminate' ? '#ef5350' : 'rgba(239,83,80,0.25)',
+                  }}
+                >
+                  Rescindir
+                </button>
+              </div>
+
+              {contractAction === 'renew' ? (
+                <>
+                  <div>
+                    <label style={{ fontFamily: 'var(--font-display)', color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.1em', display: 'block', marginBottom: 7 }}>
+                      Salario semanal proposto
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={contractSalary}
+                      onChange={e => setContractSalary(e.target.value)}
+                      style={{ width: '100%', boxSizing: 'border-box', background: 'var(--bg-secondary)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '11px 12px', color: 'var(--text-primary)', fontFamily: 'var(--font-display)', fontWeight: 800 }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontFamily: 'var(--font-display)', color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.1em', display: 'block', marginBottom: 7 }}>
+                      Tempo
+                    </label>
+                    <select
+                      value={contractYears}
+                      onChange={e => setContractYears(e.target.value)}
+                      style={{ width: '100%', background: 'var(--bg-secondary)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '11px 12px', color: 'var(--text-primary)', fontFamily: 'var(--font-display)', fontWeight: 800 }}
+                    >
+                      {[1, 2, 3, 4, 5].map(year => <option key={year} value={year}>{year} {year === 1 ? 'Ano' : 'Anos'}</option>)}
+                    </select>
+                    <div style={{ marginTop: 8, color: 'var(--text-muted)', fontSize: 12 }}>
+                      Compromisso salarial: {money(Number(contractSalary || 0) * Number(contractYears || 1) * 52)}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div style={{ color: 'var(--text-secondary)', fontSize: 13, lineHeight: 1.6 }}>
+                  {contractModalPlayer.status === 'emprestado'
+                    ? 'Encerrar o emprestimo devolve o jogador ao clube de origem e remove ele do seu elenco.'
+                    : `Multa estimada: ${money(terminationPenalty(contractModalPlayer))}. O jogador ficara livre e sera removido do elenco.`}
+                </div>
+              )}
+            </div>
+
+            <div style={{ padding: 18, borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button
+                type="button"
+                onClick={() => setContractModalPlayer(null)}
+                disabled={contractSubmitting}
+                style={{ ...btnBase, padding: '10px 14px', background: 'transparent', color: 'var(--text-muted)' }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={contractSubmitting}
+                style={{
+                  ...btnBase, padding: '10px 18px',
+                  background: contractAction === 'renew' ? '#00e676' : '#ef5350',
+                  color: contractAction === 'renew' ? '#001a0d' : '#190707',
+                  border: 'none', opacity: contractSubmitting ? 0.7 : 1,
+                }}
+              >
+                {contractSubmitting ? 'Enviando...' : contractAction === 'renew' ? 'Enviar proposta' : 'Confirmar rescisao'}
+              </button>
+            </div>
+          </form>
+        </>
+      )}
+
+      {tab === 'load' && (
+        <div style={{ maxWidth: 900, margin: '0 auto', padding: 24 }}>
+          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, textTransform: 'uppercase' }}>Saves</h2>
+          {saves.length === 0 && <div style={{ color: 'var(--text-muted)' }}>Nenhum save criado ainda.</div>}
+          {saves.map(item => (
+            <div key={item.save_id} style={{
+              display: 'flex', alignItems: 'center', gap: 12,
+              background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.08)',
+              borderRadius: 8, padding: 14, marginBottom: 10,
+            }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800 }}>{item.save_name}</div>
+                <div style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 4 }}>
+                  {item.user_team_name} - {item.season} - Rodada {item.current_round} - {shortDate(item.updated_at)}
+                </div>
+              </div>
+              <button onClick={() => handleLoad(item.save_id)} style={{ ...btnBase, padding: '9px 14px', background: '#00e676', color: '#001a0d', border: 'none' }}>Carregar</button>
+              <button onClick={() => handleDelete(item.save_id)} style={{ ...btnBase, padding: '9px 14px', background: 'transparent', color: '#ef5350', borderColor: 'rgba(239,83,80,0.35)' }}>Deletar</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

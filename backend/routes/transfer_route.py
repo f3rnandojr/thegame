@@ -1,0 +1,577 @@
+import re
+from datetime import datetime
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
+
+from models.player import Player, PlayerStatus, Position
+from models.team import Team
+from models.league import League
+from models.transaction import Transaction
+from models.transfer_proposal import TransferProposal
+from models.game_state import GameState
+from services.world_scope import get_in_world
+
+router = APIRouter()
+
+
+class ProposalRequest(BaseModel):
+    world_id: str = "legacy"
+    player_id: str
+    proposal_type: str
+    user_team_id: str
+    offered_value: Optional[int] = None
+    offered_salary: Optional[int] = None
+    offered_signing_bonus: Optional[int] = None
+    contract_duration_years: Optional[int] = None
+    league_id: Optional[str] = None
+
+
+class ListedForLoanRequest(BaseModel):
+    world_id: str = "legacy"
+    listed: bool
+
+
+@router.post("/players/{player_id}/listed-for-loan")
+async def set_listed_for_loan(player_id: str, req: ListedForLoanRequest):
+    player = await get_in_world(Player, player_id, req.world_id)
+    if not player:
+        raise HTTPException(404, "Jogador nao encontrado")
+    if player.status != PlayerStatus.CONTRATADO or not player.team_id:
+        raise HTTPException(400, "Jogador precisa estar contratado por um clube para ser listado")
+    if player.owner_team_id:
+        raise HTTPException(400, "Jogador ja emprestado nao pode ser listado")
+    player.listed_for_loan = bool(req.listed)
+    await player.replace()
+    return {"player_id": str(player.id), "listed_for_loan": player.listed_for_loan}
+
+
+async def _serialize_transfer_transactions(query: dict, limit: int):
+    txs = await Transaction.find(query).sort("-date").limit(limit).to_list()
+    result = []
+    team_cache = {}
+    player_cache = {}
+    for tx in txs:
+        player_name = ""
+        current_team_name = ""
+        if tx.reference_type == "player" and tx.reference_id:
+            if tx.reference_id not in player_cache:
+                player = await get_in_world(Player, tx.reference_id, tx.world_id)
+                player_cache[tx.reference_id] = player
+            player = player_cache[tx.reference_id]
+            if player:
+                player_name = player.name
+                if player.team_id:
+                    if player.team_id not in team_cache:
+                        team = await get_in_world(Team, player.team_id, tx.world_id)
+                        team_cache[player.team_id] = team.name if team else ""
+                    current_team_name = team_cache[player.team_id]
+        result.append({
+            "_id": str(tx.id),
+            "type": tx.type,
+            "category": tx.category,
+            "description": tx.description,
+            "amount": tx.amount,
+            "date": tx.date.isoformat(),
+            "team_id": tx.team_id,
+            "team_name": tx.team_name,
+            "player_id": tx.reference_id,
+            "player_name": player_name,
+            "current_team_name": current_team_name,
+        })
+    return result
+
+
+def _normalize_optional(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    value = str(value).strip()
+    return value or None
+
+
+def _is_brazilian_team(team: Optional[Team]) -> bool:
+    country = str(getattr(team, "country", "") or "").strip().lower()
+    return country in {"brasil", "brazil", "br"}
+
+
+def _salary_periods_per_year(team: Optional[Team]) -> int:
+    return 12 if _is_brazilian_team(team) else 52
+
+
+@router.get("/search")
+async def search_players(
+    position: Optional[str] = None,
+    status: Optional[str] = None,
+    overall_min: int = 0,
+    overall_max: int = 99,
+    name: Optional[str] = None,
+    exclude_team_id: Optional[str] = None,
+    world_id: str = Query("legacy"),
+):
+    position = _normalize_optional(position)
+    status = _normalize_optional(status)
+    name = _normalize_optional(name)
+    exclude_team_id = _normalize_optional(exclude_team_id)
+
+    overall_min = max(0, min(99, int(overall_min)))
+    overall_max = max(0, min(99, int(overall_max)))
+    if overall_min > overall_max:
+        overall_min, overall_max = overall_max, overall_min
+
+    query = {"world_id": world_id}
+    query["is_retired"] = {"$ne": True}
+    if position:
+        position = position.upper()
+        if position not in {p.value for p in Position}:
+            raise HTTPException(status_code=400, detail="Posicao invalida")
+        query["position"] = position
+    if status:
+        status = status.lower()
+        if status not in {s.value for s in PlayerStatus}:
+            raise HTTPException(status_code=400, detail="Status invalido")
+        query["status"] = status
+    if name:
+        query["name"] = {"$regex": re.escape(name), "$options": "i"}
+    query["overall"] = {"$gte": overall_min, "$lte": overall_max}
+    if exclude_team_id:
+        query["team_id"] = {"$ne": exclude_team_id}
+
+    players = await Player.find(query).sort("-overall", "name").to_list()
+
+    team_cache: dict[str, Optional[Team]] = {}
+    result = []
+    for p in players:
+        team_name = ""
+        team_country = ""
+        if p.team_id:
+            if p.team_id not in team_cache:
+                team = await get_in_world(Team, p.team_id, world_id)
+                team_cache[p.team_id] = team
+            team = team_cache[p.team_id]
+            team_name = team.name if team else ""
+            team_country = team.country if team else ""
+        result.append({
+            "id": str(p.id),
+            "name": p.name,
+            "age": p.age,
+            "nationality": p.nationality,
+            "nationality_code": p.nationality_code,
+            "position": p.position.value if hasattr(p.position, "value") else p.position,
+            "tactical_role": p.tactical_role,
+            "overall": p.overall,
+            "potential": p.potential,
+            "market_value": p.market_value,
+            "salary": p.salary,
+            "contract_end": p.contract_end.isoformat() if p.contract_end else None,
+            "status": p.status.value if hasattr(p.status, "value") else p.status,
+            "team_id": p.team_id,
+            "team_name": team_name,
+            "team_country": team_country,
+            "attributes": p.attributes.dict(),
+        })
+
+    return result
+
+
+async def _repair_missing_loan_history(world_id: str = "legacy"):
+    loan_transactions = await Transaction.find({"category": "loan", "world_id": world_id}).to_list()
+    per_player = {}
+    for tx in loan_transactions:
+        if not tx.reference_id:
+            continue
+        per_player.setdefault(str(tx.reference_id), []).append(tx)
+
+    for player_id, txs in per_player.items():
+        player = await get_in_world(Player, player_id, world_id)
+        if not player or not player.team_id or not player.owner_team_id:
+            continue
+        if str(player.team_id) == str(player.owner_team_id):
+            continue
+
+        seen_team_ids = {str(tx.team_id) for tx in txs}
+        if str(player.owner_team_id) not in seen_team_ids:
+            owner_team = await get_in_world(Team, player.owner_team_id, world_id)
+            if owner_team:
+                await Transaction(
+                    world_id=world_id,
+                    team_id=str(player.owner_team_id),
+                    team_name=owner_team.name,
+                    type="credit",
+                    category="loan",
+                    description=f"Emprestimo de {player.name}",
+                    amount=0,
+                    date=datetime.utcnow(),
+                    reference_id=str(player.id),
+                    reference_type="player",
+                ).insert()
+
+        if str(player.team_id) not in seen_team_ids:
+            current_team = await get_in_world(Team, player.team_id, world_id)
+            if current_team:
+                await Transaction(
+                    world_id=world_id,
+                    team_id=str(player.team_id),
+                    team_name=current_team.name,
+                    type="debit",
+                    category="loan",
+                    description=f"Emprestimo de {player.name}",
+                    amount=0,
+                    date=datetime.utcnow(),
+                    reference_id=str(player.id),
+                    reference_type="player",
+                ).insert()
+
+
+@router.get("/history")
+async def transfer_history(team_id: Optional[str] = None, limit: int = 80, world_id: str = Query("legacy")):
+    await _repair_missing_loan_history(world_id)
+    categories = ["transfer", "loan", "free_agent"]
+    query = {"world_id": world_id, "category": {"$in": categories}}
+    if team_id:
+        query["team_id"] = team_id
+    max_limit = max(1, min(limit, 200))
+    return await _serialize_transfer_transactions(query, max_limit)
+
+
+def _contract_ends_this_season(player: Player) -> bool:
+    return bool(player.contract_end and player.contract_end.year <= datetime.utcnow().year)
+
+
+async def _is_essential_team_player(player: Player) -> bool:
+    if not player.team_id:
+        return False
+    teammates = await Player.find(Player.team_id == player.team_id, Player.world_id == player.world_id).to_list()
+    position = str(player.position.value if hasattr(player.position, "value") else player.position)
+    group_by_position = {
+        "CB": "defense", "LB": "defense", "RB": "defense",
+        "CDM": "midfield", "CM": "midfield", "CAM": "midfield",
+        "LW": "attack", "RW": "attack", "ST": "attack",
+    }
+    group = group_by_position.get(position, "goalkeeper")
+    expected_depth = {
+        "goalkeeper": 2,
+        "defense": 7,
+        "midfield": 6,
+        "attack": 5,
+    }.get(group, 4)
+    same_position = [
+        p for p in teammates
+        if str(p.position.value if hasattr(p.position, "value") else p.position) == position
+    ]
+    pool = same_position or teammates
+    if not pool:
+        return False
+    average = sum(int(p.overall or 0) for p in pool) / len(pool)
+    sorted_team = sorted(teammates, key=lambda p: int(p.overall or 0), reverse=True)
+    top_ids = {str(p.id) for p in sorted_team[:11]}
+    if str(player.id) in top_ids or int(player.overall or 0) >= average:
+        return True
+
+    same_group = [
+        p for p in teammates
+        if group_by_position.get(str(p.position.value if hasattr(p.position, "value") else p.position), "goalkeeper") == group
+    ]
+    same_group.sort(key=lambda p: float(p.overall or 0), reverse=True)
+    group_ids = [str(p.id) for p in same_group]
+    if str(player.id) in set(group_ids[: max(2, expected_depth // 2)]):
+        return True
+
+    player_overall = float(player.overall or 0)
+    good_cover = [
+        p for p in same_group
+        if str(p.id) != str(player.id) and float(p.overall or 0) >= player_overall - 2
+    ]
+    if len(good_cover) < expected_depth:
+        return True
+
+    position_cover = [
+        p for p in same_position
+        if str(p.id) != str(player.id) and float(p.overall or 0) >= player_overall - 3
+    ]
+    return len(position_cover) < 2
+
+
+async def _add_player_to_team(player: Player, team: Team):
+    player_id = str(player.id)
+    if player_id not in team.starter_ids and player_id not in team.bench_ids:
+        team.bench_ids.append(player_id)
+    await team.replace()
+
+
+async def _remove_player_from_team(player_id: str, team_id: Optional[str]):
+    if not team_id:
+        return
+    team = await Team.get(team_id)
+    if not team:
+        return
+    team.starter_ids = [pid for pid in team.starter_ids if pid != player_id]
+    team.bench_ids = [pid for pid in team.bench_ids if pid != player_id]
+    await team.replace()
+
+
+async def _candidate_teams(user_team_id: str, league_id: Optional[str]):
+    league = await League.get(league_id) if league_id else None
+    if not league:
+        leagues = await League.find({"teams": user_team_id}).to_list()
+        league = leagues[0] if leagues else None
+    team_ids = list(league.teams) if league else []
+    if user_team_id not in team_ids:
+        team_ids.insert(0, user_team_id)
+    team_ids = team_ids[:4]
+    teams = []
+    for team_id in team_ids:
+        team = await Team.get(team_id)
+        if team:
+            teams.append(team)
+    return teams
+
+
+async def _best_ai_free_agent_offer(player: Player, user_team_id: str, league_id: Optional[str]):
+    teams = [t for t in await _candidate_teams(user_team_id, league_id) if str(t.id) != user_team_id]
+    if not teams:
+        return {"team_id": None, "team": "outro clube", "salary": 0, "years": 1, "score": 0}
+
+    base_salary = max(int(player.salary or 0), int((player.market_value or 0) / 1800), 15000)
+    offers = []
+    for idx, team in enumerate(teams):
+        prestige = max(int(getattr(team, "prestige", 50) or 50), 1)
+        salary = round(base_salary * (0.75 + prestige / 160 + idx * 0.04))
+        years = 1 + ((prestige + idx) % 3)
+        score = salary * years * _salary_periods_per_year(team)
+        offers.append({
+            "team_id": str(team.id),
+            "team": team.name,
+            "salary": salary,
+            "years": years,
+            "score": score,
+        })
+    offers.sort(key=lambda row: (row["score"], row["salary"]), reverse=True)
+    return offers[0]
+
+
+async def _sign_free_agent(player: Player, team: Team, salary: int, years: int, description: Optional[str] = None):
+    signing_bonus = round(int(player.market_value or 0) * 0.5)
+    signing_bonus_months = max(1, years * 12)
+    player.team_id = str(team.id)
+    player.owner_team_id = None
+    player.status = PlayerStatus.CONTRATADO
+    player.salary = int(salary)
+    player.signing_bonus_total = signing_bonus
+    player.signing_bonus_monthly = round(signing_bonus / signing_bonus_months)
+    player.signing_bonus_months = signing_bonus_months
+    player.contract_end = datetime(datetime.utcnow().year + years, 12, 31)
+    await player.replace()
+    await _add_player_to_team(player, team)
+    await Transaction(
+        team_id=str(team.id),
+        team_name=team.name,
+        type="debit",
+        category="free_agent",
+        description=description or f"Contrato com agente livre: {player.name}",
+        amount=-signing_bonus,
+        date=datetime.utcnow(),
+        reference_id=str(player.id),
+        reference_type="player",
+    ).insert()
+
+
+@router.post("/propose")
+async def propose_transfer(req: ProposalRequest):
+    world_id = req.world_id
+    player = await get_in_world(Player, req.player_id, world_id)
+    if not player:
+        raise HTTPException(404, "Jogador nao encontrado")
+    if player.is_retired:
+        raise HTTPException(400, "Jogador aposentado nao esta disponivel no mercado")
+
+    user_team = await get_in_world(Team, req.user_team_id, world_id)
+    if not user_team:
+        raise HTTPException(404, "Time do usuario nao encontrado")
+
+    proposal_type = req.proposal_type.lower()
+    if proposal_type not in {"buy", "loan", "free_agent"}:
+        raise HTTPException(400, "Tipo de proposta invalido")
+
+    player_team_id = _normalize_optional(player.team_id)
+    player_status = player.status.value if hasattr(player.status, "value") else player.status
+
+    if player_team_id == str(user_team.id):
+        raise HTTPException(400, "O jogador ja pertence ao seu clube")
+
+    if proposal_type == "buy" and (player_status == PlayerStatus.LIVRE.value or not player_team_id):
+        raise HTTPException(400, "Use free_agent para jogadores livres")
+    if proposal_type == "loan" and (player_status == PlayerStatus.LIVRE.value or not player_team_id):
+        raise HTTPException(400, "Jogadores livres nao podem ser emprestados")
+    if proposal_type == "free_agent" and player_status != PlayerStatus.LIVRE.value and player_team_id:
+        raise HTTPException(400, "Este jogador nao esta livre")
+
+    state = await GameState.find_one(GameState.world_id == world_id)
+    if not state:
+        state = GameState(world_id=world_id)
+        await state.insert()
+    proposal = TransferProposal(
+        world_id=world_id,
+        player_id=str(player.id),
+        from_team_id=player_team_id if proposal_type != "free_agent" else None,
+        to_team_id=str(user_team.id),
+        offer_type=proposal_type,
+        status="pending",
+        offer_details={
+            "offered_value": int(req.offered_value or 0),
+            "offered_salary": int(req.offered_salary or 0),
+            "offered_signing_bonus": int(req.offered_signing_bonus or 0),
+            "contract_duration_years": int(req.contract_duration_years or 0),
+            "season": int(state.current_season),
+            "league_id": req.league_id,
+            "user_initiated": True,
+        },
+        created_at_day=state.current_day,
+        resolves_at_day=state.current_day + 2,
+    )
+    await proposal.insert()
+
+    return {
+        "status": "PENDING",
+        "message": "Proposta enviada e esta em analise.",
+        "proposal_id": str(proposal.id),
+        "player_id": str(player.id),
+        "from_team_id": proposal.from_team_id,
+        "to_team_id": proposal.to_team_id,
+        "offer_type": proposal.offer_type,
+        "created_at_day": proposal.created_at_day,
+        "resolves_at_day": proposal.resolves_at_day,
+    }
+
+    if proposal_type == "buy":
+        if player_status == PlayerStatus.LIVRE.value or not player_team_id:
+            raise HTTPException(400, "Use free_agent para jogadores livres")
+        seller = await Team.get(player_team_id)
+        if not seller:
+            raise HTTPException(404, "Clube vendedor nao encontrado")
+
+        market_value = int(player.market_value or 0)
+        min_acceptable = round(market_value * 0.3) if _contract_ends_this_season(player) else market_value
+        offered = int(req.offered_value or 0)
+        if offered < min_acceptable:
+            return {
+                "status": "REFUSED",
+                "message": "Proposta recusada. O clube exige pelo menos " + str(min_acceptable) + ".",
+                "min_acceptable": min_acceptable,
+            }
+
+        seller.finances.balance += offered
+        user_team.finances.balance -= offered
+        user_team.finances.transfer_budget = max(0, user_team.finances.transfer_budget - offered)
+        seller.starter_ids = [pid for pid in seller.starter_ids if pid != str(player.id)]
+        seller.bench_ids = [pid for pid in seller.bench_ids if pid != str(player.id)]
+        await _add_player_to_team(player, user_team)
+        player.team_id = str(user_team.id)
+        player.owner_team_id = None
+        player.status = PlayerStatus.CONTRATADO
+        await player.replace()
+        await seller.replace()
+        await user_team.replace()
+
+        tx_date = datetime.utcnow()
+        await Transaction(
+            team_id=str(user_team.id),
+            team_name=user_team.name,
+            type="debit",
+            category="transfer",
+            description=f"Compra de {player.name}",
+            amount=-offered,
+            date=tx_date,
+            reference_id=str(player.id),
+            reference_type="player",
+        ).insert()
+        await Transaction(
+            team_id=str(seller.id),
+            team_name=seller.name,
+            type="credit",
+            category="transfer",
+            description=f"Venda de {player.name}",
+            amount=offered,
+            date=tx_date,
+            reference_id=str(player.id),
+            reference_type="player",
+        ).insert()
+
+        return {
+            "status": "ACCEPTED",
+            "message": "O clube aceitou a proposta. Jogador adicionado ao elenco.",
+            "min_acceptable": min_acceptable,
+            "player_team_id": str(user_team.id),
+        }
+
+    if proposal_type == "loan":
+        if player_status == PlayerStatus.LIVRE.value or not player_team_id:
+            raise HTTPException(400, "Jogadores livres nao podem ser emprestados")
+        if await _is_essential_team_player(player):
+            return {
+                "status": "REFUSED",
+                "message": "O clube nao aceita emprestar um jogador titular ou essencial.",
+            }
+
+        loan_end = datetime(datetime.utcnow().year, 12, 31)
+        await _remove_player_from_team(str(player.id), player_team_id)
+        await _add_player_to_team(player, user_team)
+        player.owner_team_id = player_team_id
+        player.team_id = str(user_team.id)
+        player.status = PlayerStatus.EMPRESTADO
+        player.loan_end = loan_end
+        await player.replace()
+        await Transaction(
+            team_id=str(user_team.id),
+            team_name=user_team.name,
+            type="debit",
+            category="loan",
+            description=f"Emprestimo de {player.name}",
+            amount=0,
+            date=datetime.utcnow(),
+            reference_id=str(player.id),
+            reference_type="player",
+        ).insert()
+        return {
+            "status": "ACCEPTED",
+            "message": "Proposta aceita. O jogador chega por emprestimo ate o fim da temporada.",
+            "loan_end": loan_end.isoformat(),
+            "player_team_id": str(user_team.id),
+        }
+
+    if proposal_type == "free_agent":
+        if player_status != PlayerStatus.LIVRE.value and player_team_id:
+            raise HTTPException(400, "Este jogador nao esta livre")
+        salary = int(req.offered_salary or 0)
+        years = max(1, min(5, int(req.contract_duration_years or 1)))
+        user_score = salary * years * _salary_periods_per_year(user_team)
+        best_ai = await _best_ai_free_agent_offer(player, str(user_team.id), req.league_id)
+
+        if user_score > best_ai["score"] or (user_score == best_ai["score"] and salary >= best_ai["salary"]):
+            await _sign_free_agent(player, user_team, salary, years)
+            return {
+                "status": "ACCEPTED",
+                "message": f"O jogador escolheu o seu time. Proposta do {best_ai['team']} recusada por ele.",
+                "user_score": user_score,
+                "best_ai_proposal": best_ai,
+                "player_team_id": str(user_team.id),
+            }
+
+        winner = await Team.get(best_ai["team_id"]) if best_ai.get("team_id") else None
+        if winner:
+            await _sign_free_agent(
+                player,
+                winner,
+                best_ai["salary"],
+                best_ai["years"],
+                f"Contrato com agente livre: {player.name} venceu leilao contra usuario",
+            )
+        return {
+            "status": "REFUSED",
+            "message": f"O jogador recusou sua proposta e assinou com o {best_ai['team']}.",
+            "user_score": user_score,
+            "best_ai_proposal": best_ai,
+            "player_team_id": best_ai.get("team_id"),
+        }
+
+    raise HTTPException(400, "Tipo de proposta invalido")

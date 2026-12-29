@@ -1,0 +1,277 @@
+import { useEffect, useMemo, useState } from 'react'
+import { notificationsAPI } from '../services/api'
+import { markSeen, countUnseen, getSeenIds } from '../utils/notificationSeen'
+
+function money(value) {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+    maximumFractionDigits: 0,
+  }).format(Number(value || 0))
+}
+
+const STATUS_LABEL = {
+  PENDING: 'Pendente',
+  ACCEPTED: 'Aceita',
+  REJECTED: 'Recusada',
+  EXPIRED: 'Expirada',
+  INFO: 'Informativo',
+}
+
+export default function NotificationsInbox({ teamId, currentRound = 1, worldId = 'legacy', onManageContract, onChange }) {
+  const [notifications, setNotifications] = useState([])
+  const [selectedId, setSelectedId] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [message, setMessage] = useState('')
+  const [seenTick, setSeenTick] = useState(0)
+
+  async function load() {
+    if (!teamId) return
+    setLoading(true)
+    try {
+      const res = await notificationsAPI.list({ team_id: teamId, current_round: currentRound || 1, world_id: worldId })
+      setNotifications(res.data)
+      setSelectedId(current => {
+        const next = current || res.data[0]?.id || null
+        if (next) markSeen(teamId, next)
+        return next
+      })
+      setSeenTick(t => t + 1)
+      onChange?.(countUnseen(teamId, res.data))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function selectNotification(id) {
+    setSelectedId(id)
+    markSeen(teamId, id)
+    setSeenTick(t => t + 1)
+    onChange?.(countUnseen(teamId, notifications))
+  }
+
+  const seenIds = useMemo(() => getSeenIds(teamId), [teamId, seenTick])
+
+  useEffect(() => {
+    load()
+  }, [teamId, currentRound, worldId])
+
+  const selected = useMemo(
+    () => notifications.find(notification => notification.id === selectedId) ?? notifications[0],
+    [notifications, selectedId],
+  )
+  const pendingCount = notifications.filter(notification => notification.status === 'PENDING').length
+  const unseenCount = countUnseen(teamId, notifications)
+  const isSponsorship = selected?.type === 'sponsorship_proposal'
+  const isTransferOffer = selected?.type === 'transfer_offer'
+  const isContractExpiry = selected?.type === 'contract_expiry'
+
+  async function respond(action) {
+    if (!selected?.id) return
+    setMessage('')
+    try {
+      const res = await notificationsAPI.respond(selected.id, action, worldId)
+      setMessage(res.data?.message || 'Resposta registrada.')
+      await load()
+    } catch (error) {
+      console.error(error)
+      setMessage(error.response?.data?.detail || 'Nao foi possivel responder a proposta.')
+    }
+  }
+
+  const btnBase = {
+    cursor: 'pointer',
+    fontFamily: 'var(--font-display)',
+    fontWeight: 800,
+    textTransform: 'uppercase',
+    letterSpacing: '0.1em',
+    borderRadius: 6,
+    border: '1px solid rgba(255,255,255,0.1)',
+  }
+
+  if (!teamId) {
+    return <div style={{ color: 'var(--text-muted)' }}>Selecione um save para ver notificacoes.</div>
+  }
+
+  return (
+    <div style={{ maxWidth: 1180, margin: '0 auto', padding: 24 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'end', marginBottom: 16 }}>
+        <div>
+          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 20, textTransform: 'uppercase', margin: 0 }}>
+            Caixa de Entrada
+          </h2>
+          <div style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 5 }}>
+            {unseenCount} nao visualizada(s) · {pendingCount} pendente(s)
+          </div>
+        </div>
+        {message && (
+          <div style={{ color: message.startsWith('Nao') ? '#ef9a9a' : '#00e676', fontSize: 12 }}>
+            {message}
+          </div>
+        )}
+      </div>
+
+      {loading ? (
+        <div style={{ color: 'var(--text-muted)' }}>Carregando notificacoes...</div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(300px, 0.9fr) minmax(420px, 1.3fr)', gap: 14 }}>
+          <section style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+            {notifications.length === 0 && (
+              <div style={{ padding: 18, color: 'var(--text-muted)' }}>Nenhuma notificacao.</div>
+            )}
+            {notifications.map(notification => {
+              const active = selected?.id === notification.id
+              const unseen = !seenIds.has(notification.id)
+              return (
+                <button
+                  key={notification.id}
+                  onClick={() => selectNotification(notification.id)}
+                  style={{
+                    width: '100%',
+                    display: 'block',
+                    textAlign: 'left',
+                    padding: '14px 16px',
+                    background: active ? 'rgba(0,230,118,0.08)' : 'transparent',
+                    border: 'none',
+                    borderBottom: '1px solid rgba(255,255,255,0.06)',
+                    color: 'var(--text-primary)',
+                    cursor: 'pointer',
+                    position: 'relative',
+                  }}
+                >
+                  {unseen && (
+                    <span style={{
+                      position: 'absolute', top: 14, left: 5,
+                      width: 7, height: 7, borderRadius: '50%', background: '#ef5350',
+                    }} />
+                  )}
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', paddingLeft: unseen ? 10 : 0 }}>
+                    <span style={{ color: notification.status === 'PENDING' ? '#00e676' : 'var(--text-muted)', fontFamily: 'var(--font-display)', fontSize: 11 }}>
+                      [{
+                        notification.type === 'transfer_response'
+                          ? 'TRANSF.'
+                          : notification.type === 'transfer_offer'
+                            ? 'OFERTA'
+                            : notification.payload?.slot_label || 'CLUBE'
+                      }]
+                    </span>
+                    <span style={{ fontFamily: 'var(--font-display)', fontWeight: unseen ? 900 : 800, fontSize: 13 }}>
+                      {notification.title}
+                    </span>
+                  </div>
+                  <div style={{ marginTop: 6, color: 'var(--text-muted)', fontSize: 11, paddingLeft: unseen ? 10 : 0 }}>
+                    {STATUS_LABEL[notification.status] || notification.status}
+                  </div>
+                </button>
+              )
+            })}
+          </section>
+
+          <section style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, minHeight: 320 }}>
+            {!selected ? (
+              <div style={{ padding: 18, color: 'var(--text-muted)' }}>Selecione uma notificacao.</div>
+            ) : (
+              <>
+                <div style={{ padding: 18, borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.12em' }}>
+                    {selected.type === 'transfer_response'
+                      ? 'Mensagem de Transferencia'
+                      : selected.type === 'transfer_offer'
+                        ? 'Canal de Transferencias'
+                        : 'Detalhes da Proposta'}
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 900, marginTop: 8 }}>
+                    {selected.title}
+                  </div>
+                </div>
+
+                <div style={{ padding: 18, display: 'grid', gap: 12 }}>
+                  <div style={{ color: 'var(--text-secondary)', lineHeight: 1.6 }}>{selected.content}</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    {(selected.type === 'transfer_offer'
+                      ? [
+                          ['Jogador', selected.payload?.player_name],
+                          ['Tipo', selected.payload?.offer_type === 'loan' ? 'Emprestimo' : selected.payload?.offer_type === 'buy' ? 'Compra' : 'Contrato'],
+                          ['Clube de origem', selected.payload?.from_team_name],
+                          ['Destino', selected.payload?.to_team_name],
+                          ['Valor oferecido', selected.payload?.offered_value ? money(selected.payload.offered_value) : '—'],
+                          ['Salario', selected.payload?.offered_salary ? money(selected.payload.offered_salary) : '—'],
+                          ['Prazo para responder', `${Math.max(0, Number(selected.payload?.resolves_at_day || 0) - Number(selected.payload?.created_at_day || 0))} dias`],
+                        ]
+                      : selected.type === 'transfer_response'
+                        ? [
+                            ['Jogador', selected.payload?.player_name],
+                            ['Tipo', selected.payload?.offer_type === 'loan' ? 'Emprestimo' : selected.payload?.offer_type === 'buy' ? 'Compra' : 'Contrato'],
+                            ['Clube de origem', selected.payload?.from_team_name],
+                            ['Destino', selected.payload?.to_team_name],
+                          ]
+                        : isContractExpiry
+                          ? [
+                              ['Jogador', selected.payload?.player_name],
+                              ['Moral', selected.payload?.moral != null ? Number(selected.payload.moral).toFixed(1) : '—'],
+                              ['Vencimento', selected.payload?.contract_end ? selected.payload.contract_end.slice(0, 10) : '—'],
+                            ]
+                          : selected.type === 'season_sponsorship_summary'
+                            ? [
+                                ['Temporada', selected.payload?.season],
+                                ['Patrocinador Principal', selected.payload?.main_sponsor ? `${selected.payload.main_sponsor} - ${money(selected.payload.main_value_per_year)}/ano` : '—'],
+                                ['Outros Patrocinios', selected.payload?.general_sponsor ? `${selected.payload.general_sponsor} - ${money(selected.payload.general_value_per_year)}/ano` : '—'],
+                              ]
+                            : [
+                                ['Empresa', selected.payload?.sponsor_name],
+                                ['Espaco', selected.payload?.slot_label],
+                                ['Valor ofertado', `${money(selected.payload?.monthly_value)} / mes`],
+                                ['Validade', `${Math.max(0, Number(selected.expires_at_round || 0) - Number(currentRound || 1))} rodadas`],
+                              ]).map(([label, value]) => (
+                      <div key={label} style={{ background: 'rgba(0,0,0,0.18)', borderRadius: 6, padding: 12 }}>
+                        <div style={{ color: 'var(--text-muted)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.1em' }}>{label}</div>
+                        <div style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 800, marginTop: 6 }}>{value || '-'}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {selected.status === 'PENDING' && isSponsorship && (
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, padding: 18, borderTop: '1px solid rgba(255,255,255,0.07)' }}>
+                    <button onClick={() => respond('REJECT')} style={{ ...btnBase, padding: '11px 16px', background: 'transparent', color: '#ef9a9a', borderColor: 'rgba(239,154,154,0.35)' }}>
+                      Recusar Proposta
+                    </button>
+                    <button onClick={() => respond('ACCEPT')} style={{ ...btnBase, padding: '11px 16px', background: '#00e676', color: '#001a0d', border: 'none' }}>
+                      Aceitar Contrato
+                    </button>
+                  </div>
+                )}
+
+                {selected.status === 'PENDING'
+                  && isTransferOffer
+                  && selected.payload?.offer_type === 'loan'
+                  && selected.payload?.viewer_side === 'seller'
+                  && (
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, padding: 18, borderTop: '1px solid rgba(255,255,255,0.07)' }}>
+                    <button onClick={() => respond('REJECT')} style={{ ...btnBase, padding: '11px 16px', background: 'transparent', color: '#ef9a9a', borderColor: 'rgba(239,154,154,0.35)' }}>
+                      Recusar Empréstimo
+                    </button>
+                    <button onClick={() => respond('ACCEPT')} style={{ ...btnBase, padding: '11px 16px', background: '#00e676', color: '#001a0d', border: 'none' }}>
+                      Aceitar Empréstimo
+                    </button>
+                  </div>
+                )}
+
+                {isContractExpiry && selected.payload?.player_id && (
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, padding: 18, borderTop: '1px solid rgba(255,255,255,0.07)' }}>
+                    <button
+                      onClick={() => onManageContract?.(selected.payload.player_id)}
+                      style={{ ...btnBase, padding: '11px 16px', background: '#00e676', color: '#001a0d', border: 'none' }}
+                    >
+                      Gerenciar Contrato
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  )
+}

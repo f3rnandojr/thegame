@@ -1,0 +1,304 @@
+﻿COLEÇÕES CANDIDATAS À EXCLUSÃO
+
+leagues: 2 documento(s)
+  6b2c896e2beea6d93182cc89 | Campeonato Brasileiro Serie A 2026 | Brasil div 1 | temporada 2026 | rodadas 10
+  6b2c896e2beea6d93182cc94 | Campeonato Brasileiro Serie B 2026 | Brasil div 2 | temporada 2026 | rodadas 10
+
+matches: 12 documento(s)
+  6b2c8a1b2beea6d93182ccda | liga 6b2c896e2beea6d93182cc89 rodada 1 | 6a243498779c6ff2f344ba8e x 6a9e2537a62475f4464e0865 | 2-1
+  6b2c8a1c2beea6d93182ccf5 | liga 6b2c896e2beea6d93182cc89 rodada 1 | 6a243498779c6ff2f344ba8f x 6a243498779c6ff2f344ba90 | 0-3
+  6b2c8a1c2beea6d93182cd10 | liga 6b2c896e2beea6d93182cc94 rodada 1 | 6a21927ed93b32687c44ba8a x 6a2e0af41424f64a72037e94 | 1-1
+  6b2c8a1d2beea6d93182cd2b | liga 6b2c896e2beea6d93182cc94 rodada 1 | 6a21934cd93b32687c44baa1 x 6a2193d4d93b32687c44bab7 | 2-1
+  6b2c8a4d2beea6d93182cd47 | liga 6b2c896e2beea6d93182cc89 rodada 2 | 6a243498779c6ff2f344ba8d x 6a9e2537a62475f4464e0865 | 2-0
+  6b2c8a4e2beea6d93182cd57 | liga 6b2c896e2beea6d93182cc89 rodada 2 | 6a243498779c6ff2f344ba8e x 6a243498779c6ff2f344ba8f | 3-1
+  6b2c8a4e2beea6d93182cd5e | liga 6b2c896e2beea6d93182cc94 rodada 2 | 6a20a34b18e37c2c5944ba8d x 6a2e0af41424f64a72037e94 | 3-0
+  6b2c8a4f2beea6d93182cd72 | liga 6b2c896e2beea6d93182cc94 rodada 2 | 6a21927ed93b32687c44ba8a x 6a21934cd93b32687c44baa1 | 3-5
+  6b2c93dbc0c9cf9096afe5b3 | liga 6b2c896e2beea6d93182cc89 rodada 3 | 6a243498779c6ff2f344ba8d x 6a243498779c6ff2f344ba90 | 3-2
+  6b2c93dcc0c9cf9096afe5b9 | liga 6b2c896e2beea6d93182cc89 rodada 3 | 6a9e2537a62475f4464e0865 x 6a243498779c6ff2f344ba8f | 2-0
+  6b2c93ddc0c9cf9096afe5bf | liga 6b2c896e2beea6d93182cc94 rodada 3 | 6a20a34b18e37c2c5944ba8d x 6a2193d4d93b32687c44bab7 | 2-2
+  6b2c93ddc0c9cf9096afe5c3 | liga 6b2c896e2beea6d93182cc94 rodada 3 | 6a2e0af41424f64a72037e94 x 6a21934cd93b32687c44baa1 | 1-1
+
+standings: 10 documento(s)
+  6b2c896e2beea6d93182cc8a | liga 6b2c896e2beea6d93182cc89 | Fluminense | posição 1 | pts 6
+  6b2c896e2beea6d93182cc8b | liga 6b2c896e2beea6d93182cc89 | Corinthians | posição 2 | pts 6
+  6b2c896e2beea6d93182cc8c | liga 6b2c896e2beea6d93182cc89 | São Paulo | posição 5 | pts 0
+  6b2c896e2beea6d93182cc8d | liga 6b2c896e2beea6d93182cc89 | Red Bull Bragantino | posição 3 | pts 3
+  6b2c896e2beea6d93182cc8e | liga 6b2c896e2beea6d93182cc89 | Cruzeiro Esporte Clube | posição 4 | pts 3
+  6b2c896e2beea6d93182cc95 | liga 6b2c896e2beea6d93182cc94 | Goiás | posição 2 | pts 4
+  6b2c896e2beea6d93182cc96 | liga 6b2c896e2beea6d93182cc94 | Atlético-GO | posição 5 | pts 1
+  6b2c896e2beea6d93182cc97 | liga 6b2c896e2beea6d93182cc94 | Fortaleza | posição 1 | pts 7
+  6b2c896e2beea6d93182cc98 | liga 6b2c896e2beea6d93182cc94 | Vila Nova | posição 4 | pts 1
+  6b2c896e2beea6d93182cc99 | liga 6b2c896e2beea6d93182cc94 | Criciúma | posição 3 | pts 2
+
+player_stats: 154 documento(s)
+  6b2c8a1b2beea6d93182ccdb | Matheuzinho | time 6a243498779c6ff2f344ba8e
+  6b2c8a1b2beea6d93182ccdc | Lucas Sasha | time 6a243498779c6ff2f344ba8e
+  6b2c8a1b2beea6d93182ccdd | Breno Bidon | time 6a243498779c6ff2f344ba8e
+  6b2c8a1b2beea6d93182ccde | Pereira Matheus | time 6a243498779c6ff2f344ba8e
+  6b2c8a1b2beea6d93182ccdf | Carrillo Andre | time 6a243498779c6ff2f344ba8e
+  6b2c8a1b2beea6d93182cce0 | Fabrício Bruno | time 6a9e2537a62475f4464e0865
+  6b2c8a1b2beea6d93182cce1 | William | time 6a9e2537a62475f4464e0865
+  6b2c8a1b2beea6d93182cce2 | Romero Lucas | time 6a9e2537a62475f4464e0865
+  6b2c8a1b2beea6d93182cce3 | Gérson | time 6a9e2537a62475f4464e0865
+  6b2c8a1b2beea6d93182cce4 | Matheus Henrique | time 6a9e2537a62475f4464e0865
+  6b2c8a1b2beea6d93182cce5 | Brenno | time 6a243498779c6ff2f344ba8e
+  6b2c8a1b2beea6d93182cce6 | Matheus Pereira | time 6a9e2537a62475f4464e0865
+  6b2c8a1b2beea6d93182cce7 | Cássio | time 6a9e2537a62475f4464e0865
+  6b2c8a1b2beea6d93182cce8 | Vitinho | time 6a243498779c6ff2f344ba8e
+  6b2c8a1b2beea6d93182cce9 | Villalba Lucas | time 6a9e2537a62475f4464e0865
+  6b2c8a1b2beea6d93182ccea | Andre Ramalho | time 6a243498779c6ff2f344ba8e
+  6b2c8a1b2beea6d93182cceb | Nicolas Vichiatto | time 6a9e2537a62475f4464e0865
+  6b2c8a1b2beea6d93182ccec | Bruno Rodrigues | time 6a9e2537a62475f4464e0865
+  6b2c8a1b2beea6d93182cced | Sinisterra Luis | time 6a9e2537a62475f4464e0865
+  6b2c8a1b2beea6d93182ccee | Gabriel Fuentes | time 6a243498779c6ff2f344ba8e
+  6b2c8a1b2beea6d93182ccef | Garro Rodrigo | time 6a243498779c6ff2f344ba8e
+  6b2c8a1b2beea6d93182ccf0 | Kayke | time 6a243498779c6ff2f344ba8e
+  6b2c8a1b2beea6d93182ccf1 | Kaio Cesar | time 6a243498779c6ff2f344ba8e
+  6b2c8a1b2beea6d93182ccf2 | João Victor | time 6a243498779c6ff2f344ba8e
+  6b2c8a1b2beea6d93182ccf3 | Emanuel Brítez | time 6a243498779c6ff2f344ba8e
+  6b2c8a1c2beea6d93182ccf6 | Tolói Rafael | time 6a243498779c6ff2f344ba8f
+  6b2c8a1c2beea6d93182ccf7 | Bobadilla Damián | time 6a243498779c6ff2f344ba8f
+  6b2c8a1c2beea6d93182ccf8 | Marcos Antônio | time 6a243498779c6ff2f344ba8f
+  6b2c8a1c2beea6d93182ccf9 | Ramires | time 6a243498779c6ff2f344ba90
+  6b2c8a1c2beea6d93182ccfa | Lucas Barbosa | time 6a243498779c6ff2f344ba90
+  6b2c8a1c2beea6d93182ccfb | Rafael | time 6a243498779c6ff2f344ba8f
+  6b2c8a1c2beea6d93182ccfc | Arboleda | time 6a243498779c6ff2f344ba8f
+  6b2c8a1c2beea6d93182ccfd | Matheus Fernandes | time 6a243498779c6ff2f344ba90
+  6b2c8a1c2beea6d93182ccfe | Díaz Enzo | time 6a243498779c6ff2f344ba8f
+  6b2c8a1c2beea6d93182ccff | Juninho Capixaba | time 6a243498779c6ff2f344ba90
+  6b2c8a1c2beea6d93182cd00 | Mosquera Henry | time 6a243498779c6ff2f344ba90
+  6b2c8a1c2beea6d93182cd01 | Luan | time 6a243498779c6ff2f344ba8f
+  6b2c8a1c2beea6d93182cd02 | Pablo Maia | time 6a243498779c6ff2f344ba90
+  6b2c8a1c2beea6d93182cd03 | Soares Cedric | time 6a243498779c6ff2f344ba8f
+  6b2c8a1c2beea6d93182cd04 | Ferreirinha | time 6a243498779c6ff2f344ba8f
+  6b2c8a1c2beea6d93182cd05 | Alix | time 6a243498779c6ff2f344ba90
+  6b2c8a1c2beea6d93182cd06 | Tomás Pochettino | time 6a243498779c6ff2f344ba90
+  6b2c8a1c2beea6d93182cd07 | Cauly | time 6a243498779c6ff2f344ba8f
+  6b2c8a1c2beea6d93182cd08 | Cleiton | time 6a243498779c6ff2f344ba90
+  6b2c8a1c2beea6d93182cd09 | Hurtado Andres | time 6a243498779c6ff2f344ba90
+  6b2c8a1c2beea6d93182cd0a | Tapia Gonzalo | time 6a243498779c6ff2f344ba8f
+  6b2c8a1c2beea6d93182cd0b | Pedro Henrique | time 6a243498779c6ff2f344ba90
+  6b2c8a1c2beea6d93182cd0c | Sosa Ignacio | time 6a243498779c6ff2f344ba90
+  6b2c8a1c2beea6d93182cd0d | Maik | time 6a243498779c6ff2f344ba8f
+  6b2c8a1c2beea6d93182cd0e | Lucas Moura | time 6a243498779c6ff2f344ba8f
+  6b2c8a1c2beea6d93182cd11 | Orlando Júnior | time 6a21927ed93b32687c44ba8a
+  6b2c8a1c2beea6d93182cd12 | Willean Lepo | time 6a2e0af41424f64a72037e94
+  6b2c8a1c2beea6d93182cd13 | Bruno Alves | time 6a2e0af41424f64a72037e94
+  6b2c8a1c2beea6d93182cd14 | Adriano Martins | time 6a21927ed93b32687c44ba8a
+  6b2c8a1c2beea6d93182cd15 | Leandro Vilela | time 6a21927ed93b32687c44ba8a
+  6b2c8a1c2beea6d93182cd16 |  Sandry | time 6a2e0af41424f64a72037e94
+  6b2c8a1c2beea6d93182cd17 | Jhonata Robert | time 6a2e0af41424f64a72037e94
+  6b2c8a1c2beea6d93182cd18 | Guilherme Lopes | time 6a21927ed93b32687c44ba8a
+  6b2c8a1c2beea6d93182cd19 | Igor | time 6a21927ed93b32687c44ba8a
+  6b2c8a1c2beea6d93182cd1a | Luciano Castan | time 6a2e0af41424f64a72037e94
+  6b2c8a1c2beea6d93182cd1b | Bruno José | time 6a21927ed93b32687c44ba8a
+  6b2c8a1c2beea6d93182cd1c | Alisson | time 6a2e0af41424f64a72037e94
+  6b2c8a1c2beea6d93182cd1d | Marcelo Hermes | time 6a2e0af41424f64a72037e94
+  6b2c8a1c2beea6d93182cd1e | Matheus Índio | time 6a21927ed93b32687c44ba8a
+  6b2c8a1c2beea6d93182cd1f | Gabriel | time 6a2e0af41424f64a72037e94
+  6b2c8a1c2beea6d93182cd20 | Gebson | time 6a21927ed93b32687c44ba8a
+  6b2c8a1c2beea6d93182cd21 |  Jean Irmer | time 6a2e0af41424f64a72037e94
+  6b2c8a1c2beea6d93182cd22 | Paulo Sérgio | time 6a2e0af41424f64a72037e94
+  6b2c8a1c2beea6d93182cd23 | Hiago | time 6a2e0af41424f64a72037e94
+  6b2c8a1c2beea6d93182cd24 |  Diego Gonçalves | time 6a2e0af41424f64a72037e94
+  6b2c8a1c2beea6d93182cd25 | Klebert Pereira | time 6a21927ed93b32687c44ba8a
+  6b2c8a1c2beea6d93182cd26 | Jean Dias | time 6a21927ed93b32687c44ba8a
+  6b2c8a1c2beea6d93182cd27 | Gabriel Átila | time 6a21927ed93b32687c44ba8a
+  6b2c8a1c2beea6d93182cd28 | Jader | time 6a21927ed93b32687c44ba8a
+  6b2c8a1c2beea6d93182cd29 | Arroyo Keny | time 6a2e0af41424f64a72037e94
+  6b2c8a1d2beea6d93182cd2c | Luan Freitas | time 6a21934cd93b32687c44baa1
+  6b2c8a1d2beea6d93182cd2d | Rodrigo Fort | time 6a21934cd93b32687c44baa1
+  6b2c8a1d2beea6d93182cd2e | Matheus Rossetto | time 6a21934cd93b32687c44baa1
+  6b2c8a1d2beea6d93182cd2f | Bruninho | time 6a21934cd93b32687c44baa1
+  6b2c8a1d2beea6d93182cd30 | Tiago Pagnussat | time 6a2193d4d93b32687c44bab7
+  6b2c8a1d2beea6d93182cd31 | Willian Formiga | time 6a2193d4d93b32687c44bab7
+  6b2c8a1d2beea6d93182cd32 | Tomás Cardona | time 6a21934cd93b32687c44baa1
+  6b2c8a1d2beea6d93182cd33 | Anderson Jesus | time 6a2193d4d93b32687c44bab7
+  6b2c8a1d2beea6d93182cd34 | Ronald | time 6a21934cd93b32687c44baa1
+  6b2c8a1d2beea6d93182cd35 | Lucas Crispim | time 6a21934cd93b32687c44baa1
+  6b2c8a1d2beea6d93182cd36 | Helton Leite | time 6a2193d4d93b32687c44bab7
+  6b2c8a1d2beea6d93182cd37 | Hayner | time 6a2193d4d93b32687c44bab7
+  6b2c8a1d2beea6d93182cd38 | Willian Maranhão | time 6a2193d4d93b32687c44bab7
+  6b2c8a1d2beea6d93182cd39 | João Pedro | time 6a2193d4d93b32687c44bab7
+  6b2c8a1d2beea6d93182cd3a | Janderson | time 6a2193d4d93b32687c44bab7
+  6b2c8a1d2beea6d93182cd3b | Caio Moura | time 6a21934cd93b32687c44baa1
+  6b2c8a1d2beea6d93182cd3c | Mailton | time 6a21934cd93b32687c44baa1
+  6b2c8a1d2beea6d93182cd3d | Kayke | time 6a21934cd93b32687c44baa1
+  6b2c8a1d2beea6d93182cd3e | Luiz Fernando | time 6a21934cd93b32687c44baa1
+  6b2c8a1d2beea6d93182cd3f | Marquinhos Gabriel | time 6a2193d4d93b32687c44bab7
+  6b2c8a1d2beea6d93182cd40 | Emerson Urso | time 6a2193d4d93b32687c44bab7
+  6b2c8a1d2beea6d93182cd41 | Enzo | time 6a2193d4d93b32687c44bab7
+  6b2c8a1d2beea6d93182cd42 | Dodô | time 6a2193d4d93b32687c44bab7
+  6b2c8a1d2beea6d93182cd43 | João Lucas | time 6a21934cd93b32687c44baa1
+  6b2c8a1d2beea6d93182cd44 | André Luís | time 6a2193d4d93b32687c44bab7
+  6b2c8a4d2beea6d93182cd48 | Jemerson | time 6a243498779c6ff2f344ba8d
+  6b2c8a4d2beea6d93182cd49 | Bernal Facundo | time 6a243498779c6ff2f344ba8d
+  6b2c8a4d2beea6d93182cd4a | Otávio | time 6a243498779c6ff2f344ba8d
+  6b2c8a4d2beea6d93182cd4b | Acosta Luciano | time 6a243498779c6ff2f344ba8d
+  6b2c8a4d2beea6d93182cd4c | John Kennedy | time 6a243498779c6ff2f344ba8d
+  6b2c8a4d2beea6d93182cd4d | João Marcelo | time 6a9e2537a62475f4464e0865
+  6b2c8a4d2beea6d93182cd4e | Lucas Silva | time 6a9e2537a62475f4464e0865
+  6b2c8a4d2beea6d93182cd4f | Fagner | time 6a9e2537a62475f4464e0865
+  6b2c8a4d2beea6d93182cd50 | Guga | time 6a243498779c6ff2f344ba8d
+  6b2c8a4d2beea6d93182cd51 | Savarino Quintero Jefferson | time 6a243498779c6ff2f344ba8d
+  6b2c8a4d2beea6d93182cd52 | Guilherme Arana | time 6a243498779c6ff2f344ba8d
+  6b2c8a4d2beea6d93182cd53 | Soteldo Martínez Yeferson Julio | time 6a243498779c6ff2f344ba8d
+  6b2c8a4d2beea6d93182cd54 | Igor Rabello | time 6a243498779c6ff2f344ba8d
+  6b2c8a4d2beea6d93182cd55 | Hugo Souza | time 6a243498779c6ff2f344ba8d
+  6b2c8a4e2beea6d93182cd58 | Danielzinho | time 6a243498779c6ff2f344ba8f
+  6b2c8a4e2beea6d93182cd59 | Gabriel Paulista | time 6a243498779c6ff2f344ba8e
+  6b2c8a4e2beea6d93182cd5a | Franco Alan | time 6a243498779c6ff2f344ba8f
+  6b2c8a4e2beea6d93182cd5b | Wendell | time 6a243498779c6ff2f344ba8f
+  6b2c8a4e2beea6d93182cd5c | Lucca Marques | time 6a243498779c6ff2f344ba8f
+  6b2c8a4e2beea6d93182cd5f | Luizão | time 6a20a34b18e37c2c5944ba8d
+  6b2c8a4e2beea6d93182cd60 | Brayann | time 6a20a34b18e37c2c5944ba8d
+  6b2c8a4e2beea6d93182cd61 | Lourenço | time 6a20a34b18e37c2c5944ba8d
+  6b2c8a4e2beea6d93182cd62 | Tadeu | time 6a20a34b18e37c2c5944ba8d
+  6b2c8a4e2beea6d93182cd63 | Jean Carlos | time 6a20a34b18e37c2c5944ba8d
+  6b2c8a4e2beea6d93182cd64 | Lucas Ribeiro | time 6a20a34b18e37c2c5944ba8d
+  6b2c8a4e2beea6d93182cd65 | Jailson | time 6a20a34b18e37c2c5944ba8d
+  6b2c8a4e2beea6d93182cd66 | Lucas Ramon | time 6a20a34b18e37c2c5944ba8d
+  6b2c8a4e2beea6d93182cd67 | Bruno Sávio | time 6a20a34b18e37c2c5944ba8d
+  6b2c8a4e2beea6d93182cd68 | Rodrigo | time 6a2e0af41424f64a72037e94
+  6b2c8a4e2beea6d93182cd69 | Djalma Silva | time 6a20a34b18e37c2c5944ba8d
+  6b2c8a4e2beea6d93182cd6a | Pedrinho | time 6a20a34b18e37c2c5944ba8d
+  6b2c8a4e2beea6d93182cd6b | Machado | time 6a20a34b18e37c2c5944ba8d
+  6b2c8a4e2beea6d93182cd6c | Luiz Felipe | time 6a20a34b18e37c2c5944ba8d
+  6b2c8a4e2beea6d93182cd6d | Baldoria | time 6a20a34b18e37c2c5944ba8d
+  6b2c8a4e2beea6d93182cd6e |  Waguininho | time 6a2e0af41424f64a72037e94
+  6b2c8a4e2beea6d93182cd6f | Juninho | time 6a20a34b18e37c2c5944ba8d
+  6b2c8a4e2beea6d93182cd70 | Cadu | time 6a20a34b18e37c2c5944ba8d
+  6b2c8a4f2beea6d93182cd73 | Geovane | time 6a21927ed93b32687c44ba8a
+  6b2c8a4f2beea6d93182cd74 | Guilherme Henrique | time 6a21927ed93b32687c44ba8a
+  6b2c93dbc0c9cf9096afe5b4 | Hércules | time 6a243498779c6ff2f344ba8d
+  6b2c93dbc0c9cf9096afe5b5 | Martinelli | time 6a243498779c6ff2f344ba8d
+  6b2c93dbc0c9cf9096afe5b6 | Eduardo Santos | time 6a243498779c6ff2f344ba90
+  6b2c93dbc0c9cf9096afe5b7 | Fábio | time 6a243498779c6ff2f344ba8d
+  6b2c93dcc0c9cf9096afe5ba | Wanderson | time 6a9e2537a62475f4464e0865
+  6b2c93dcc0c9cf9096afe5bb | Matheus Dória | time 6a243498779c6ff2f344ba8f
+  6b2c93dcc0c9cf9096afe5bc | Kaua Moraes | time 6a9e2537a62475f4464e0865
+  6b2c93dcc0c9cf9096afe5bd | Kenji | time 6a9e2537a62475f4464e0865
+  6b2c93ddc0c9cf9096afe5c0 | Ryan VN | time 6a2193d4d93b32687c44bab7
+  6b2c93ddc0c9cf9096afe5c1 | Kadu | time 6a20a34b18e37c2c5944ba8d
+  6b2c93ddc0c9cf9096afe5c4 | Dudu | time 6a2e0af41424f64a72037e94
+  6b2c93ddc0c9cf9096afe5c5 | GB | time 6a21934cd93b32687c44baa1
+  6b2c93ddc0c9cf9096afe5c6 | Ryan | time 6a21934cd93b32687c44baa1
+  6b2c93ddc0c9cf9096afe5c7 | Gui Lobo | time 6a2e0af41424f64a72037e94
+  6b2c93ddc0c9cf9096afe5c8 | Wendel Cunha | time 6a21934cd93b32687c44baa1
+
+transactions: 39 documento(s)
+  6b2c896e2beea6d93182cc8f | time Fluminense | income/tv_rights_upfront | valor 40000000 | Cota de TV Antecipada - Início da Temporada
+  6b2c896e2beea6d93182cc90 | time Corinthians | income/tv_rights_upfront | valor 40000000 | Cota de TV Antecipada - Início da Temporada
+  6b2c896e2beea6d93182cc91 | time São Paulo | income/tv_rights_upfront | valor 40000000 | Cota de TV Antecipada - Início da Temporada
+  6b2c896e2beea6d93182cc92 | time Red Bull Bragantino | income/tv_rights_upfront | valor 40000000 | Cota de TV Antecipada - Início da Temporada
+  6b2c896e2beea6d93182cc93 | time Cruzeiro Esporte Clube | income/tv_rights_upfront | valor 40000000 | Cota de TV Antecipada - Início da Temporada
+  6b2c896e2beea6d93182cc9a | time Goiás | income/tv_rights_upfront | valor 7000000 | Cota de TV Antecipada - Início da Temporada
+  6b2c896e2beea6d93182cc9b | time Atlético-GO | income/tv_rights_upfront | valor 7000000 | Cota de TV Antecipada - Início da Temporada
+  6b2c896e2beea6d93182cc9c | time Fortaleza | income/tv_rights_upfront | valor 7000000 | Cota de TV Antecipada - Início da Temporada
+  6b2c896e2beea6d93182cc9d | time Vila Nova | income/tv_rights_upfront | valor 7000000 | Cota de TV Antecipada - Início da Temporada
+  6b2c896e2beea6d93182cc9e | time Criciúma | income/tv_rights_upfront | valor 7000000 | Cota de TV Antecipada - Início da Temporada
+  6b2c89fd2beea6d93182ccbd | time Goiás | debit/free_agent | valor -900000 | Contrato com agente livre: Jailson - luvas diluidas
+  6b2c89fd2beea6d93182ccbe | time Corinthians | debit/transfer | valor -3788364 | Compra de Emanuel Brítez
+  6b2c89fd2beea6d93182ccbf | time Fortaleza | credit/transfer | valor 3788364 | Venda de Emanuel Brítez
+  6b2c89fd2beea6d93182ccc0 | time Cruzeiro Esporte Clube | debit/transfer | valor -2273092 | Compra de Nicolas Vichiatto
+  6b2c89fd2beea6d93182ccc1 | time Goiás | credit/transfer | valor 2273092 | Venda de Nicolas Vichiatto
+  6b2c89fd2beea6d93182ccc2 | time Criciúma | debit/loan | valor 0 | Emprestimo de André Silva
+  6b2c89fd2beea6d93182ccc3 | time São Paulo | credit/loan | valor 0 | Emprestimo de André Silva
+  6b2c89fd2beea6d93182ccc4 | time Atlético-GO | debit/loan | valor 0 | Emprestimo de Gabriel Átila
+  6b2c89fd2beea6d93182ccc5 | time Vila Nova | credit/loan | valor 0 | Emprestimo de Gabriel Átila
+  6b2c8a022beea6d93182cccf | time Corinthians | debit/transfer | valor -4165776 | Compra de Lucas Sasha
+  6b2c8a022beea6d93182ccd0 | time Fortaleza | credit/transfer | valor 4165776 | Venda de Lucas Sasha
+  6b2c8a022beea6d93182ccd1 | time Criciúma | debit/loan | valor 0 | Emprestimo de Gabriel
+  6b2c8a022beea6d93182ccd2 | time Red Bull Bragantino | credit/loan | valor 0 | Emprestimo de Gabriel
+  6b2c8a102beea6d93182ccd6 | time Criciúma | debit/loan | valor 0 | Emprestimo de Arroyo Keny
+  6b2c8a102beea6d93182ccd7 | time Cruzeiro Esporte Clube | credit/loan | valor 0 | Emprestimo de Arroyo Keny
+  6b2c8a162beea6d93182ccd8 | time Criciúma | debit/loan | valor 0 | Emprestimo de Paulo Sérgio
+  6b2c8a162beea6d93182ccd9 | time São Paulo | credit/loan | valor 0 | Emprestimo de Paulo Sérgio
+  6b2c8a1c2beea6d93182ccf4 | time Corinthians | credit/ticket | valor 1002305 | Bilheteria - Rodada 1
+  6b2c8a1c2beea6d93182cd0f | time São Paulo | credit/ticket | valor 809435 | Bilheteria - Rodada 1
+  6b2c8a1d2beea6d93182cd2a | time Atlético-GO | credit/ticket | valor 69538 | Bilheteria - Rodada 1
+  6b2c8a1d2beea6d93182cd45 | time Fortaleza | credit/ticket | valor 524119 | Bilheteria - Rodada 1
+  6b2c8a4d2beea6d93182cd56 | time Fluminense | credit/ticket | valor 1193232 | Bilheteria - Rodada 2
+  6b2c8a4e2beea6d93182cd5d | time Corinthians | credit/ticket | valor 1019600 | Bilheteria - Rodada 2
+  6b2c8a4e2beea6d93182cd71 | time Goiás | credit/ticket | valor 554010 | Bilheteria - Rodada 2
+  6b2c8a4f2beea6d93182cd75 | time Atlético-GO | credit/ticket | valor 74910 | Bilheteria - Rodada 2
+  6b2c93dbc0c9cf9096afe5b8 | time Fluminense | credit/ticket | valor 1095003 | Bilheteria - Rodada 3
+  6b2c93dcc0c9cf9096afe5be | time Cruzeiro Esporte Clube | credit/ticket | valor 4418280 | Bilheteria - Rodada 3
+  6b2c93ddc0c9cf9096afe5c2 | time Goiás | credit/ticket | valor 523250 | Bilheteria - Rodada 3
+  6b2c94e4c0c9cf9096afe5ca | time Fluminense | credit/stadium_revenue | valor 1245420 | Bilheteria da rodada
+
+sponsorships: 30 documento(s)
+  6a24a33984d3a57ee9f1481f | time Real Madrid | kit_supplier | Fornecedor Oficial | R$ 2083333 | active
+  6a24a33984d3a57ee9f14820 | time Real Madrid | master | Patrocinador Master | R$ 4166667 | active
+  6a24a33984d3a57ee9f14821 | time Barcelona | kit_supplier | Fornecedor Oficial | R$ 2083333 | active
+  6a24a33984d3a57ee9f14822 | time Barcelona | master | Patrocinador Master | R$ 4166667 | active
+  6a24a33984d3a57ee9f14823 | time Atletico Madrid | kit_supplier | Fornecedor Oficial | R$ 2083333 | active
+  6a24a33984d3a57ee9f14824 | time Atletico Madrid | master | Patrocinador Master | R$ 4166667 | active
+  6a24a33984d3a57ee9f14825 | time Goiás | kit_supplier | Diadora | R$ 4000000 | active
+  6a24a33984d3a57ee9f14826 | time Goiás | master | Viva Sorte | R$ 8000000 | active
+  6a24a33984d3a57ee9f14827 | time Atlético-GO | kit_supplier | Fornecedor Oficial | R$ 2000000 | active
+  6a24a33984d3a57ee9f14828 | time Atlético-GO | master | Patrocinador Master | R$ 4000000 | active
+  6a24a33984d3a57ee9f14829 | time Fortaleza | kit_supplier | Fornecedor Oficial | R$ 2083333 | active
+  6a24a33984d3a57ee9f1482a | time Fortaleza | master | Patrocinador Master | R$ 4166667 | active
+  6a24a33984d3a57ee9f1482b | time Vila Nova | kit_supplier | Fornecedor Oficial | R$ 2083333 | active
+  6a24a33984d3a57ee9f1482c | time Vila Nova | master | Patrocinador Master | R$ 4166667 | active
+  6a25dc7cb6515f6d6b44ba8a | time Corinthians | master | Patrocinador Master | R$ 7166667 | active
+  6a25dc7cb6515f6d6b44ba8b | time Corinthians | kit_supplier | Fornecedor Oficial | R$ 3583333 | active
+  6a25dc7cb6515f6d6b44ba8c | time Red Bull Bragantino | master | Patrocinador Master | R$ 6333333 | active
+  6a25dc7cb6515f6d6b44ba8d | time Red Bull Bragantino | kit_supplier | Fornecedor Oficial | R$ 3166667 | active
+  6a25dc7cb6515f6d6b44ba8e | time Fluminense | master | Patrocinador Master | R$ 6833333 | active
+  6a25dc7cb6515f6d6b44ba8f | time Fluminense | kit_supplier | Fornecedor Oficial | R$ 3416667 | active
+  6a25dd72b6515f6d6b44ba90 | time São Paulo | master | Patrocinador Master | R$ 7083333 | active
+  6a25dd72b6515f6d6b44ba91 | time São Paulo | kit_supplier | Fornecedor Oficial | R$ 3541667 | active
+  6a2895510e6298676fcb0c08 | time Zenit | kit_supplier | Fornecedor Oficial | R$ 3541667 | active
+  6a2895510e6298676fcb0c09 | time Zenit | master | Patrocinador Master | R$ 7083333 | active
+  6a7d0317c5cc8583134968a7 | time Criciúma | kit_supplier | Fornecedor Oficial | R$ 2083333 | active
+  6a7d0317c5cc8583134968a8 | time Criciúma | master | Patrocinador Master | R$ 4166667 | active
+  6a9edf992657dc574380c2ce | time Cruzeiro Esporte Clube | kit_supplier | Fornecedor Oficial | R$ 3041667 | active
+  6a9edf992657dc574380c2cf | time Cruzeiro Esporte Clube | master | Patrocinador Master | R$ 6083333 | active
+  6b2c94f0c0c9cf9096afe5cb | time Fluminense | sleeve | Unimed | R$ 936000 | active
+  6b2c94f1c0c9cf9096afe5cc | time Fluminense | back | PixBet | R$ 1056000 | active
+
+transfer_proposals: 13 documento(s)
+  6b2c89f52beea6d93182cca3 | jogador 6a222444d93b32687c44bad2 | — -> 6a20a34b18e37c2c5944ba8d | free_agent | accepted
+  6b2c89f52beea6d93182cca5 | jogador 6a21939ed93b32687c44baa3 | 6a21934cd93b32687c44baa1 -> 6a243498779c6ff2f344ba8e | buy | accepted
+  6b2c89f52beea6d93182cca8 | jogador 6a21939ed93b32687c44baa7 | 6a21934cd93b32687c44baa1 -> 6a243498779c6ff2f344ba8f | buy | refused
+  6b2c89f52beea6d93182ccab | jogador 6a20a3cb18e37c2c5944ba92 | 6a20a34b18e37c2c5944ba8d -> 6a9e2537a62475f4464e0865 | buy | accepted
+  6b2c89f52beea6d93182ccae | jogador 6a24384c779c6ff2f344baa2 | 6a243498779c6ff2f344ba90 -> 6a20a34b18e37c2c5944ba8d | loan | refused
+  6b2c89f62beea6d93182ccb1 | jogador 6a245935779c6ff2f344baff | 6a243498779c6ff2f344ba8f -> 6a2e0af41424f64a72037e94 | loan | accepted
+  6b2c89f62beea6d93182ccb4 | jogador 6a219458d93b32687c44bac4 | 6a2193d4d93b32687c44bab7 -> 6a21927ed93b32687c44ba8a | loan | accepted
+  6b2c89fd2beea6d93182ccb7 | jogador 6a20a3cb18e37c2c5944ba8e | 6a20a34b18e37c2c5944ba8d -> 6a243498779c6ff2f344ba8f | buy | refused
+  6b2c89fd2beea6d93182ccba | jogador 6a219458d93b32687c44babc | 6a2193d4d93b32687c44bab7 -> 6a9e2537a62475f4464e0865 | buy | refused
+  6b2c89ff2beea6d93182ccc6 | jogador 6a21939ed93b32687c44baa7 | 6a21934cd93b32687c44baa1 -> 6a243498779c6ff2f344ba8e | buy | accepted
+  6b2c89ff2beea6d93182ccc9 | jogador 6a24384c779c6ff2f344baa2 | 6a243498779c6ff2f344ba90 -> 6a2e0af41424f64a72037e94 | loan | accepted
+  6b2c8a022beea6d93182cccc | jogador 6a9e2f642aedc209c0110a16 | 6a9e2537a62475f4464e0865 -> 6a2e0af41424f64a72037e94 | loan | accepted
+  6b2c8a0f2beea6d93182ccd3 | jogador 6a245935779c6ff2f344bb05 | 6a243498779c6ff2f344ba8f -> 6a2e0af41424f64a72037e94 | loan | accepted
+
+game_saves: 1 documento(s)
+  6b2c89832beea6d93182cca0 | Meu Save - Fluminense | time Fluminense | liga 6b2c896e2beea6d93182cc89
+
+FINANÇAS EMBUTIDAS EM TEAMS (não são coleção separada)
+  Atletico Madrid | saldo 0 | orçamento salarial 2715883 | orçamento transferências 0 | receita/despesa mensal 520833/2885883 | patrocínios 2
+  Atlético-GO | saldo 7144448 | orçamento salarial 367000 | orçamento transferências 0 | receita/despesa mensal 500000/659000 | patrocínios 2
+  Barcelona | saldo 0 | orçamento salarial 3071951 | orçamento transferências 0 | receita/despesa mensal 520833/3241951 | patrocínios 2
+  Corinthians | saldo 34067765 | orçamento salarial 1136101 | orçamento transferências 0 | receita/despesa mensal 895833/1581101 | patrocínios 2
+  Criciúma | saldo 7000000 | orçamento salarial 723000 | orçamento transferências 0 | receita/despesa mensal 520833/893000 | patrocínios 2
+  Cruzeiro Esporte Clube | saldo 42145188 | orçamento salarial 7615000 | orçamento transferências 0 | receita/despesa mensal 760416/7785000 | patrocínios 2
+  Fluminense | saldo 43533655 | orçamento salarial 1347408 | orçamento transferências 0 | receita/despesa mensal 2099586/1653408 | patrocínios 2
+  Fortaleza | saldo 15478259 | orçamento salarial 3407880 | orçamento transferências 0 | receita/despesa mensal 520833/4247880 | patrocínios 2
+  Goiás | saldo 10350352 | orçamento salarial 623794 | orçamento transferências 0 | receita/despesa mensal 1000000/949794 | patrocínios 2
+  Real Madrid | saldo 0 | orçamento salarial 4222264 | orçamento transferências 0 | receita/despesa mensal 520833/4392264 | patrocínios 2
+  Red Bull Bragantino | saldo 40000000 | orçamento salarial 1073933 | orçamento transferências 0 | receita/despesa mensal 791667/1277933 | patrocínios 2
+  São Paulo | saldo 40809435 | orçamento salarial 20428000 | orçamento transferências 0 | receita/despesa mensal 885417/20768000 | patrocínios 2
+  Vila Nova | saldo 7000000 | orçamento salarial 520921 | orçamento transferências 0 | receita/despesa mensal 520833/744921 | patrocínios 2
+  Zenit | saldo 0 | orçamento salarial 945000 | orçamento transferências 0 | receita/despesa mensal 885417/1540000 | patrocínios 2
+
+ESTADO RELACIONADO (não incluído na exclusão sem confirmação explícita)
+  notifications: 27
+  opponent_state: 2
+  training_team: 2
+  user_team: 1
+  game_states: 1
+  youth_academies: 6
+  staff: 0
+  sponsors: 48

@@ -1,0 +1,313 @@
+[
+  {
+    "_id": {
+      "$oid": "6a20a2778be92393b63168c2"
+    },
+    "attributes": {
+      "attacking_line": 82,
+      "pressing": 86,
+      "set_pieces": 70,
+      "tempo": 80,
+      "width": 74
+    },
+    "game_management": "balanced",
+    "man_management": 65,
+    "marking_style": "normal",
+    "name": "\u00c1lvaro Arbeloa",
+    "nationality": "Spain",
+    "nationality_code": "",
+    "play_style": "high_press",
+    "preferred_formation": "4-3-3"
+  },
+  {
+    "_id": {
+      "$oid": "6a20a2778be92393b63168d6"
+    },
+    "attributes": {
+      "attacking_line": 88,
+      "pressing": 90,
+      "set_pieces": 76,
+      "tempo": 84,
+      "width": 79
+    },
+    "game_management": "balanced",
+    "man_management": 78,
+    "marking_style": "normal",
+    "name": "Hansi Flick",
+    "nationality": "Germany",
+    "nationality_code": "",
+    "play_style": "possession",
+    "preferred_formation": "4-2-3-1"
+  },
+  {
+    "_id": {
+      "$oid": "6a20a2778be92393b63168eb"
+    },
+    "attributes": {
+      "attacking_line": 55,
+      "pressing": 88,
+      "set_pieces": 85,
+      "tempo": 72,
+      "width": 60
+    },
+    "game_management": "aggressive",
+    "man_management": 92,
+    "marking_style": "hard",
+    "name": "Diego Simeone",
+    "nationality": "Argentina",
+    "nationality_code": "",
+    "play_style": "counter_attack",
+    "preferred_formation": "4-4-2"
+  },
+  {
+    "_id": {
+      "$oid": "6a20a34b18e37c2c5944ba8c"
+    },
+    "attributes": {
+      "attacking_line": 68,
+      "pressing": 74,
+      "set_pieces": 72,
+      "tempo": 73,
+      "width": 64
+    },
+    "game_management": "balanced",
+    "man_management": 78,
+    "marking_style": "aggressive",
+    "name": "Daniel Paulista",
+    "nationality": "Brasil",
+    "nationality_code": "BRA",
+    "play_style": "counter_attack",
+    "preferred_formation": "4-3-3",
+    "salary": 400000
+  },
+  {
+    "_id": {
+      "$oid": "6a20a57918e37c2c5944baa6"
+    },
+    "attributes": {
+      "attacking_line": 62,
+      "pressing": 70,
+      "set_pieces": 67,
+      "tempo": 68,
+      "width": 65
+    },
+    "game_management": "balanced",
+    "man_management": 72,
+    "marking_style": "normal",
+    "name": "Eduardo Souza",
+    "nationality": "Brasil",
+    "nationality_code": "BRA",
+    "play_style": "counter_attack",
+    "preferred_formation": "4-4-2",
+    "salary": 100000
+  },
+  {
+    "_id": {
+      "$oid": "6a21927ed93b32687c44ba89"
+    },
+    "attributes": {
+      "attacking_line": 62,
+      "pressing": 70,
+      "set_pieces": 67,
+      "tempo": 68,
+      "width": 65
+    },
+    "game_management": "balanced",
+    "man_management": 72,
+    "marking_style": "normal",
+    "name": "Eduardo Souza",
+    "nationality": "Brasil",
+    "nationality_code": "BRA",
+    "play_style": "counter_attack",
+    "preferred_formation": "4-4-2"
+  },
+  {
+    "_id": {
+      "$oid": "6a21934cd93b32687c44baa0"
+    },
+    "attributes": {
+      "attacking_line": 78,
+      "pressing": 82,
+      "set_pieces": 76,
+      "tempo": 80,
+      "width": 74
+    },
+    "game_management": "balanced",
+    "man_management": 80,
+    "marking_style": "aggressive",
+    "name": "Thiago Carpini",
+    "nationality": "Brasil",
+    "nationality_code": "BRA",
+    "play_style": "high_press",
+    "preferred_formation": "4-2-3-1",
+    "salary": 500000
+  },
+  {
+    "_id": {
+      "$oid": "6a2193d4d93b32687c44bab6"
+    },
+    "attributes": {
+      "attacking_line": 67,
+      "pressing": 72,
+      "set_pieces": 82,
+      "tempo": 76,
+      "width": 70
+    },
+    "game_management": "balanced",
+    "man_management": 84,
+    "marking_style": "aggressive",
+    "name": "Guto Ferreira",
+    "nationality": "Brasil",
+    "nationality_code": "BRA",
+    "play_style": "direct",
+    "preferred_formation": "4-2-3-1",
+    "salary": 300000
+  },
+  {
+    "_id": {
+      "$oid": "6a243395779c6ff2f344ba89"
+    },
+    "attributes": {
+      "attacking_line": 75,
+      "pressing": 85,
+      "set_pieces": 65,
+      "tempo": 80,
+      "width": 70
+    },
+    "game_management": "aggressive",
+    "man_management": 82,
+    "marking_style": "aggressive",
+    "name": "Luis Zubeld\u00eda",
+    "nationality": "Argentina",
+    "nationality_code": "ARG",
+    "play_style": "high_press",
+    "preferred_formation": "4-2-3-1",
+    "salary": 150000
+  },
+  {
+    "_id": {
+      "$oid": "6a243395779c6ff2f344ba8a"
+    },
+    "attributes": {
+      "attacking_line": 85,
+      "pressing": 70,
+      "set_pieces": 55,
+      "tempo": 55,
+      "width": 40
+    },
+    "game_management": "aggressive",
+    "man_management": 88,
+    "marking_style": "normal",
+    "name": "Fernando Diniz",
+    "nationality": "Brasil",
+    "nationality_code": "BRA",
+    "play_style": "possession",
+    "preferred_formation": "4-2-3-1",
+    "salary": 200000
+  },
+  {
+    "_id": {
+      "$oid": "6a243395779c6ff2f344ba8b"
+    },
+    "attributes": {
+      "attacking_line": 45,
+      "pressing": 60,
+      "set_pieces": 70,
+      "tempo": 75,
+      "width": 65
+    },
+    "game_management": "balanced",
+    "man_management": 75,
+    "marking_style": "hard",
+    "name": "Vagner Mancini",
+    "nationality": "Brasil",
+    "nationality_code": "BRA",
+    "play_style": "counter_attack",
+    "preferred_formation": "4-2-3-1",
+    "salary": 80000
+  },
+  {
+    "_id": {
+      "$oid": "6a243395779c6ff2f344ba8c"
+    },
+    "attributes": {
+      "attacking_line": 65,
+      "pressing": 65,
+      "set_pieces": 70,
+      "tempo": 70,
+      "width": 75
+    },
+    "game_management": "balanced",
+    "man_management": 92,
+    "marking_style": "normal",
+    "name": "Dorival J\u00fanior",
+    "nationality": "Brasil",
+    "nationality_code": "BRA",
+    "play_style": "possession",
+    "preferred_formation": "4-2-3-1",
+    "salary": 400000
+  },
+  {
+    "_id": {
+      "$oid": "6a260802b6515f6d6b44ba92"
+    },
+    "attributes": {
+      "attacking_line": 65,
+      "pressing": 72,
+      "set_pieces": 66,
+      "tempo": 70,
+      "width": 68
+    },
+    "game_management": "balanced",
+    "man_management": 78,
+    "marking_style": "aggressive",
+    "name": "Sergey Semak",
+    "nationality": "R\u00fassia",
+    "nationality_code": "RUS",
+    "play_style": "counter_attack",
+    "preferred_formation": "4-2-3-1",
+    "salary": 350000
+  },
+  {
+    "_id": {
+      "$oid": "6a2e0af41424f64a72037e93"
+    },
+    "attacking_focus": "central",
+    "attributes": {
+      "attacking_line": 61,
+      "pressing": 66,
+      "set_pieces": 67,
+      "tempo": 64,
+      "width": 61
+    },
+    "game_management": "balanced",
+    "man_management": 70,
+    "marking_style": "normal",
+    "name": "Eduardo Baptista",
+    "nationality": "Brasil",
+    "nationality_code": "BRA",
+    "play_style": "counter_attack",
+    "preferred_formation": "4-4-2"
+  },
+  {
+    "_id": {
+      "$oid": "6a9e2537a62475f4464e0864"
+    },
+    "attacking_focus": "mixed",
+    "attributes": {
+      "attacking_line": 72,
+      "pressing": 74,
+      "set_pieces": 68,
+      "tempo": 70,
+      "width": 68
+    },
+    "game_management": "balanced",
+    "man_management": 74,
+    "marking_style": "normal",
+    "name": "Artur Jorge",
+    "nationality": "Portugal",
+    "nationality_code": "",
+    "play_style": "possession",
+    "preferred_formation": "4-3-3"
+  }
+]

@@ -1,0 +1,31 @@
+{
+  "collections": [
+    "teams",
+    "players",
+    "coaches",
+    "leagues"
+  ],
+  "created_at": "2026-12-25T14:29:14.659510+00:00",
+  "baseline_status": "captured-current-database; pristine-state-not-verified",
+  "files": {
+    "coaches": {
+      "count": 15,
+      "sha256": "1df6c623ebea27506f4f7c07c82f97c2a0be84363a965ce6c49b21e2d00fcf34"
+    },
+    "leagues": {
+      "count": 2,
+      "sha256": "0e31144dd7a36f2f6ec02c836127c47111b8632cb44383eaa809d46f762e7faa"
+    },
+    "players": {
+      "count": 348,
+      "sha256": "7698582e339850652757cb9540734672e65708269246a172a9e3d8bd3151c21a"
+    },
+    "teams": {
+      "count": 14,
+      "sha256": "c08cfb81bc2cc40ab9bc1c043498d128d208e1ef4c35c39b391ad810c79b0e3b"
+    }
+  },
+  "format_version": 1,
+  "snapshot_version": "v20261225T142914Z",
+  "source_database": "fmengine"
+}
