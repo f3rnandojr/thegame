@@ -471,11 +471,27 @@ class TransferService:
         teams = await Team.find(Team.world_id == world_id).to_list()
         teams_by_id_for_country = {str(team.id): team for team in teams}
 
-        existing_pending = await TransferProposal.find({
-            "status": {"$in": ["pending", "awaiting_user_review"]},
-            "offer_details.cpu_initiated": True,
+        # Busca TODAS as propostas ativas do mundo de uma vez (uma query) em vez
+        # de uma query por candidato (_proposal_exists/_player_has_active_proposal
+        # antes faziam N+1 round-trips ao Mongo — o gargalo real do avanço de dia).
+        all_active_proposals = await TransferProposal.find({
             "world_id": world_id,
+            "status": {"$in": ["pending", "awaiting_user_review", "awaiting_user_decision"]},
         }).to_list()
+        proposal_exists_pairs = {
+            (p.player_id, p.to_team_id)
+            for p in all_active_proposals
+            if p.status in ("pending", "awaiting_user_review")
+        }
+        player_has_active_proposal_ids = {p.player_id for p in all_active_proposals}
+
+        def _proposal_exists_fast(player_id: str, team_id: str) -> bool:
+            return (player_id, team_id) in proposal_exists_pairs
+
+        def _player_has_active_proposal_fast(player_id: str) -> bool:
+            return player_id in player_has_active_proposal_ids
+
+        existing_pending = [p for p in all_active_proposals if p.status in ("pending", "awaiting_user_review") and (p.offer_details or {}).get("cpu_initiated")]
         if country is not None:
             # Cada mercado nacional (ex.: as 5 ligas europeias) tem sua própria
             # cota, senão o primeiro país simulado consome o limite de todos.
@@ -507,6 +523,24 @@ class TransferService:
         ]
         game_state = await GameState.find_one(GameState.world_id == world_id)
         market_season = int(game_state.current_season) if game_state else datetime.utcnow().year
+
+        # Idem: compras aceitas nesta temporada, buscadas de uma vez (evita 1
+        # query por candidato x comprador dentro do loop de score da Serie A).
+        recently_acquired_pairs = {
+            (p.player_id, p.to_team_id)
+            for p in await TransferProposal.find({
+                "world_id": world_id,
+                "offer_type": "buy",
+                "status": "accepted",
+                "offer_details.season": market_season,
+            }).to_list()
+        }
+
+        def _recently_acquired_fast(player: Player) -> bool:
+            if not player.team_id:
+                return False
+            return (str(player.id), player.team_id) in recently_acquired_pairs
+
         free_agents = [
             player
             for player in players
@@ -599,7 +633,7 @@ class TransferService:
                 team_id = str(team.id)
                 if (
                     (player_id, team_id) in used_pairs
-                    or await TransferService._proposal_exists(player_id, team_id, world_id)
+                    or _proposal_exists_fast(player_id, team_id)
                 ):
                     continue
                 salary = TransferService._cpu_offer_salary(candidate, team, strong_need=True)
@@ -684,7 +718,7 @@ class TransferService:
                     float(getattr(player, "potential", 0) or 0),
                 ):
                     continue
-                if await TransferService._recently_acquired(player, world_id, market_season):
+                if _recently_acquired_fast(player):
                     continue
 
                 if full_analysis and not TransferService._is_in_good_form(player, stats):
@@ -724,8 +758,8 @@ class TransferService:
                 if (
                     (player_id, team_id) in used_pairs
                     or player_id in used_player_ids
-                    or await TransferService._proposal_exists(player_id, team_id, world_id)
-                    or await TransferService._player_has_active_proposal(player_id, world_id)
+                    or _proposal_exists_fast(player_id, team_id)
+                    or _player_has_active_proposal_fast(player_id)
                 ):
                     continue
 
@@ -837,8 +871,8 @@ class TransferService:
                 if (
                     (player_id, team_id) in used_pairs
                     or player_id in {pair[0] for pair in used_pairs}
-                    or await TransferService._proposal_exists(player_id, team_id, world_id)
-                    or await TransferService._player_has_active_proposal(player_id, world_id)
+                    or _proposal_exists_fast(player_id, team_id)
+                    or _player_has_active_proposal_fast(player_id)
                 ):
                     continue
 
