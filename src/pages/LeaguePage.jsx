@@ -1279,9 +1279,10 @@ export default function LeaguePage({
                   ['Desarmes', leaders.tackles ?? [], 'tackles'],
                   ['Melhor pontuacao', leaders.ratings ?? [], 'rating_average'],
                 ]
+                const standingsCols = '36px 1fr 36px 36px 36px 36px 42px 42px 42px 46px 100px'
                 return (
-                  <div style={{ maxWidth: 1180 }}>
-                    <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
+                  <div style={{ maxWidth: 1100, margin: '0 auto' }}>
+                    <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
                       <select value={viewLeagueId || ''} onChange={event => setViewLeagueId(event.target.value)} style={{ ...inputSel, width: 220 }}>
                         {bigLeagueOptions.length === 0 && <option value="">Nenhuma liga disponivel</option>}
                         {bigLeagueOptions.map(opt => (
@@ -1306,38 +1307,36 @@ export default function LeaguePage({
                     </div>
 
                     {bigLeagueOptions.length === 0 ? (
-                      <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+                      <div style={{ color: 'var(--text-muted)', fontSize: 13, textAlign: 'center' }}>
                         Nenhuma das ligas de referencia (Premier League, La Liga, Serie A, Bundesliga, Ligue 1, Brasileirao) existe ou foi simulada neste save.
                       </div>
                     ) : viewLoading ? (
-                      <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>Carregando...</div>
+                      <div style={{ color: 'var(--text-muted)', fontSize: 13, textAlign: 'center' }}>Carregando...</div>
                     ) : !viewLeague ? (
-                      <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>Esta liga nao existe ou nao foi simulada neste save.</div>
+                      <div style={{ color: 'var(--text-muted)', fontSize: 13, textAlign: 'center' }}>Esta liga nao existe ou nao foi simulada neste save.</div>
                     ) : viewMode === 'table' ? (
                       <Panel title={viewLeague.name} subtitle={`${viewLeague.country} / Temporada ${viewLeague.season}`}>
                         {viewStandings.length === 0 ? (
-                          <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>Sem classificacao disponivel.</div>
+                          <div style={{ color: 'var(--text-muted)', fontSize: 13, textAlign: 'center' }}>Sem classificacao disponivel.</div>
                         ) : (
                           <>
                             <div style={{ border: '1px solid rgba(255,255,255,0.08)', borderRadius: 10, overflow: 'hidden' }}>
-                              <div style={{ display: 'grid', gridTemplateColumns: '28px 20px 1fr 36px 36px 36px 36px 46px 46px 46px auto', padding: '8px 12px', borderBottom: '1px solid rgba(255,255,255,0.07)', background: 'rgba(255,255,255,0.02)' }}>
-                                {['#', '', 'Equipe', 'J', 'V', 'E', 'D', 'GP', 'GC', 'SG', 'Pts'].map((header, i) => (
+                              <div style={{ display: 'grid', gridTemplateColumns: standingsCols, padding: '8px 12px', borderBottom: '1px solid rgba(255,255,255,0.07)', background: 'rgba(255,255,255,0.02)' }}>
+                                {['#', 'Equipe', 'J', 'V', 'E', 'D', 'GP', 'GC', 'SG', 'Pts', 'Forma'].map((header, i) => (
                                   <span key={`${header}-${i}`} style={{ fontFamily: 'var(--font-display)', fontSize: 9, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', textAlign: header === 'Equipe' ? 'left' : 'center' }}>
                                     {header}
                                   </span>
                                 ))}
-                                <span style={{ fontFamily: 'var(--font-display)', fontSize: 9, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', textAlign: 'center' }}>Forma</span>
                               </div>
 
                               {viewStandings.map((row, index) => {
                                 const isUser = row.team_id === userTeamId
-                                const delta = posDeltas[row.team_id]
                                 const isChampion = viewLeague.status === 'finished' && index === 0
                                 const isRelegated = viewLeague.status === 'finished' && index >= relegationStart
                                 return (
                                   <div key={`${row.team_id}-${index}`} style={{
                                     display: 'grid',
-                                    gridTemplateColumns: '28px 20px 1fr 36px 36px 36px 36px 46px 46px 46px auto',
+                                    gridTemplateColumns: standingsCols,
                                     padding: '9px 12px',
                                     alignItems: 'center',
                                     borderBottom: '1px solid rgba(255,255,255,0.04)',
@@ -1345,9 +1344,6 @@ export default function LeaguePage({
                                     borderLeft: `3px solid ${zoneColor(index)}`,
                                   }}>
                                     <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>{index + 1}</span>
-                                    <span style={{ fontSize: 11, textAlign: 'center', color: delta > 0 ? '#00e676' : delta < 0 ? '#ef5350' : 'var(--text-muted)' }}>
-                                      {delta > 0 ? '▲' : delta < 0 ? '▼' : '–'}
-                                    </span>
                                     {onViewTeamSquad ? (
                                       <button onClick={() => onViewTeamSquad(row.team_id, row.team_name, row.logo_url)} style={{
                                         background: 'none', border: 'none', cursor: 'pointer', padding: 0,
@@ -1375,11 +1371,11 @@ export default function LeaguePage({
                                     <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: row.goal_difference > 0 ? '#00e676' : row.goal_difference < 0 ? '#ef5350' : 'var(--text-secondary)', textAlign: 'center' }}>
                                       {row.goal_difference > 0 ? `+${row.goal_difference}` : row.goal_difference}
                                     </span>
-                                    <div style={{ display: 'flex', gap: 3, alignItems: 'center', paddingLeft: 6 }}>
-                                      <span style={{ fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 900, color: isUser ? '#3b82f6' : 'var(--text-primary)', marginRight: 8 }}>{row.points}</span>
+                                    <span style={{ fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 900, color: isUser ? '#3b82f6' : 'var(--text-primary)', textAlign: 'center' }}>{row.points}</span>
+                                    <div style={{ display: 'flex', gap: 3, alignItems: 'center', justifyContent: 'center', flexWrap: 'nowrap' }}>
                                       {(row.form ?? []).map((form, innerIndex) => (
                                         <div key={innerIndex} style={{
-                                          width: 14, height: 14, borderRadius: 3, background: formColor(form),
+                                          width: 14, height: 14, borderRadius: 3, background: formColor(form), flexShrink: 0,
                                           display: 'grid', placeItems: 'center', fontSize: 8, fontWeight: 800, color: '#000',
                                         }}>{form}</div>
                                       ))}
@@ -1389,7 +1385,7 @@ export default function LeaguePage({
                               })}
                             </div>
 
-                            <div style={{ display: 'flex', gap: 16, marginTop: 12, fontSize: 10, color: 'var(--text-muted)', flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', justifyContent: 'center', gap: 16, marginTop: 12, fontSize: 10, color: 'var(--text-muted)', flexWrap: 'wrap' }}>
                               {zones.champions > 0 && (
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                                   <div style={{ width: 10, height: 10, borderRadius: 2, background: '#3b82f6' }} />
@@ -1417,17 +1413,17 @@ export default function LeaguePage({
                         )}
                       </Panel>
                     ) : (
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(220px, 1fr))', gap: 12 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(220px, 1fr))', gap: 12, justifyContent: 'center' }}>
                         {leaderGroups.map(([title, rows, statKey]) => (
                           <div key={title} style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 10, overflow: 'hidden' }}>
-                            <div style={{ padding: '11px 14px', borderBottom: '1px solid rgba(255,255,255,0.07)', fontFamily: 'var(--font-display)', fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.12em' }}>
+                            <div style={{ padding: '11px 14px', borderBottom: '1px solid rgba(255,255,255,0.07)', fontFamily: 'var(--font-display)', fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.12em', textAlign: 'center' }}>
                               {title}
                             </div>
                             {rows.length === 0 ? (
-                              <div style={{ padding: 12, fontSize: 11, color: 'var(--text-muted)' }}>Sem dados ainda.</div>
+                              <div style={{ padding: 12, fontSize: 11, color: 'var(--text-muted)', textAlign: 'center' }}>Sem dados ainda.</div>
                             ) : rows.map((player, index) => (
                               <div key={`${title}-${player.player_id ?? player.player_name}`} style={{ display: 'grid', gridTemplateColumns: '24px 1fr 40px', gap: 8, padding: '9px 14px', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
-                                <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: 'var(--text-muted)' }}>{index + 1}</span>
+                                <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>{index + 1}</span>
                                 <div style={{ minWidth: 0 }}>
                                   <div style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                     {player.player_name}
