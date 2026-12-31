@@ -62,6 +62,11 @@ export const useMatchStore = create(persist((set, get) => ({
   activeSaveId: null,
   activeLeagueId: null,
 
+  // Sub-aba da Liga (Resumo/Resultados/Calendario/Classificacao) para onde
+  // "Voltar para Liga" (ex.: ao sair de uma partida) deve retornar.
+  leagueReturnTab: 'summary',
+  setLeagueReturnTab: (leagueReturnTab) => set({ leagueReturnTab: leagueReturnTab || 'summary' }),
+
   // Moeda de exibicao (so formatacao, nao converte valor armazenado)
   currency: 'BRL',
   setCurrency: (currency) => set({ currency: currency === 'EUR' ? 'EUR' : 'BRL' }),
@@ -276,5 +281,6 @@ export const useMatchStore = create(persist((set, get) => ({
     activeSaveId: state.activeSaveId,
     activeLeagueId: state.activeLeagueId,
     currency: state.currency,
+    leagueReturnTab: state.leagueReturnTab,
   }),
 }))

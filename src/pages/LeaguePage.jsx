@@ -348,6 +348,7 @@ export default function LeaguePage({
 
   function handleTabChange(id) {
     setTab(id)
+    useMatchStore.getState().setLeagueReturnTab(id)
     if (id === 'results' || id === 'calendar') loadScores()
     if (id === 'standings') loadPlayerLeaders()
   }

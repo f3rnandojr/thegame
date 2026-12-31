@@ -884,7 +884,9 @@ export default function MatchPage({ navigate, leagueContext }) {
                   const leagueId = active.activeLeagueId || leagueContext.leagueId
                   const saveId = active.activeSaveId || leagueContext.saveId || leagueContext.save_id || leagueContext.saveID
                   active.setActiveLeagueId(leagueId)
-                  navigate('league', { saveId, leagueId, roundNumber: leagueContext.roundNumber })
+                  // Volta pela SavePage (aba "Liga"), que preserva a sub-aba
+                  // (leagueReturnTab) em que o usuario estava antes da partida.
+                  navigate('save', { saveId })
                 }} style={{
                     padding: '12px 24px', borderRadius: 6, border: 'none', cursor: 'pointer',
                     background: 'linear-gradient(90deg, #00c853, #00e676)', color: '#001a0d',
