@@ -1,5 +1,10 @@
 import asyncio
+import time
 from datetime import datetime, timedelta
+
+# Quantos dias "Proximo Dia" tenta avancar de uma vez (nunca ultrapassa uma
+# partida do proprio clube nem passa por um dia que gere proposta pro clube).
+MAX_ADVANCE_DAYS = 2
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -682,6 +687,12 @@ async def new_game(req: NewGameRequest | None = None):
 
 @router.post("/advance-day")
 async def advance_day(user_id: str = "default", world_id: str = "legacy"):
+    click_started_at = time.perf_counter()
+    timings: dict[str, float] = {}
+
+    def _mark(label: str, started_at: float) -> None:
+        timings[label] = timings.get(label, 0.0) + (time.perf_counter() - started_at)
+
     state = await GameState.find_one(GameState.user_id == user_id, GameState.world_id == world_id)
     if not state:
         state = GameState(user_id=user_id, world_id=world_id)
@@ -691,47 +702,82 @@ async def advance_day(user_id: str = "default", world_id: str = "legacy"):
 
     user_team_record = await UserTeam.find_one(UserTeam.world_id == world_id)
     user_team_id = user_team_record.team_id if user_team_record else None
+    user_team_for_market = await Team.get(user_team_record.team_id) if user_team_record else None
+
+    # Partida do usuario (qualquer competicao: liga, e copa/Champions quando
+    # existirem) ja vencida e nao jogada: nao avanca nenhum dia.
     pending_match = _find_pending_user_match(leagues, user_team_id, _game_current_date(state))
     if pending_match:
         next_calendar_date = resolve_next_calendar_date(state, leagues)
         return _state_payload(state, next_calendar_date=next_calendar_date, blocked_match=pending_match)
 
-    next_calendar_date = resolve_next_calendar_date(state, leagues)
-
-    if next_calendar_date is None:
-        state.current_day += 1
-    else:
-        season_start_date = datetime(state.current_season, 4, 1)
-        preseason_start_date = season_start_date - timedelta(days=max(0, state.preseason_days - 1))
-        next_day = (next_calendar_date - preseason_start_date).days + 1
-        state.current_day = max(1, next_day)
-
-    if state.current_phase == "preseason" and _game_current_date(state) >= datetime(state.current_season, 4, 1):
-        state.current_phase = "season"
-
-    game_now = _game_current_date(state)
-    month_key = f"{game_now.year}-{game_now.month:02d}"
-    if month_key != state.last_finance_month:
-        state.last_finance_month = month_key
-        await process_monthly_finances(world_id, game_now)
-
-    state.updated_at = datetime.utcnow()
-    await state.replace()
-
-    due_proposals = []
     from services.contract_rules import notify_user_expiring_contracts
-    await notify_user_expiring_contracts(world_id, _game_current_date(state))
-    await TransferService.generate_cpu_market_activity(state.current_day, world_id=world_id)
-    user_team_for_market = await Team.get(user_team_record.team_id) if user_team_record else None
-    for europe_country in EUROPE_COUNTRIES:
-        if user_team_for_market and user_team_for_market.country == europe_country:
-            continue  # já coberto pela chamada acima (mercado do próprio time do usuário)
-        await TransferService.generate_cpu_market_activity(state.current_day, world_id=world_id, country=europe_country)
-    due_proposals = await TransferService.resolve_pending_proposals(state.current_day, world_id=world_id)
-    await _auto_simulate_cpu_rounds(world_id, leagues, _game_current_date(state))
-    await _auto_train_user_team(world_id, state.current_season)
+
+    due_proposals: list = []
+    stopped_for_match = False
+    stopped_for_proposal = False
+
+    for _ in range(MAX_ADVANCE_DAYS):
+        state.current_day += 1
+        if state.current_phase == "preseason" and _game_current_date(state) >= datetime(state.current_season, 4, 1):
+            state.current_phase = "season"
+        current_date = _game_current_date(state)
+
+        # Financas mensais so na virada do mes, nunca a cada dia.
+        t0 = time.perf_counter()
+        month_key = f"{current_date.year}-{current_date.month:02d}"
+        if month_key != state.last_finance_month:
+            state.last_finance_month = month_key
+            await process_monthly_finances(world_id, current_date)
+        _mark("finance", t0)
+
+        # Jogos de CPU agendados ate esta data sao simulados quando o dia e processado.
+        t0 = time.perf_counter()
+        await _auto_simulate_cpu_rounds(world_id, leagues, current_date)
+        _mark("cpu_matches", t0)
+
+        t0 = time.perf_counter()
+        await notify_user_expiring_contracts(world_id, current_date)
+        day_proposals = await TransferService.generate_cpu_market_activity(state.current_day, world_id=world_id)
+        for europe_country in EUROPE_COUNTRIES:
+            if user_team_for_market and user_team_for_market.country == europe_country:
+                continue  # já coberto pela chamada acima (mercado do próprio time do usuário)
+            day_proposals += await TransferService.generate_cpu_market_activity(
+                state.current_day, world_id=world_id, country=europe_country,
+            )
+        due_proposals += await TransferService.resolve_pending_proposals(state.current_day, world_id=world_id)
+        _mark("market", t0)
+
+        t0 = time.perf_counter()
+        await _auto_train_user_team(world_id, state.current_season)
+        _mark("training", t0)
+
+        state.updated_at = datetime.utcnow()
+        await state.replace()
+
+        # Proposta recebida hoje envolvendo o clube do usuario: para neste dia.
+        if user_team_id and any(
+            user_team_id in (proposal.from_team_id, proposal.to_team_id) for proposal in day_proposals
+        ):
+            stopped_for_proposal = True
+            break
+
+        # Nunca passar de uma partida do usuario: se ela chegou hoje, para aqui.
+        if _find_pending_user_match(leagues, user_team_id, current_date):
+            stopped_for_match = True
+            break
+
+    print(
+        f"[advance-day] {sum(timings.values()):.3f}s total "
+        f"(finance={timings.get('finance', 0):.3f}s, cpu_matches={timings.get('cpu_matches', 0):.3f}s, "
+        f"market={timings.get('market', 0):.3f}s, training={timings.get('training', 0):.3f}s) "
+        f"stopped_for_match={stopped_for_match} stopped_for_proposal={stopped_for_proposal} "
+        f"wall={time.perf_counter() - click_started_at:.3f}s"
+    )
+
     next_calendar_date = resolve_next_calendar_date(state, leagues)
-    return _state_payload(state, due_proposals, next_calendar_date)
+    blocked_match = _find_pending_user_match(leagues, user_team_id, _game_current_date(state))
+    return _state_payload(state, due_proposals, next_calendar_date, blocked_match=blocked_match)
 
 
 @router.get("/state")
