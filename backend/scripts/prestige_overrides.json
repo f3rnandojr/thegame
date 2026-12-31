@@ -1,0 +1,16 @@
+{
+  "_comment": "Ajuste manual por tradicao do clube, aplicado por cima do prestige calculado (media de overall). Chave = nome exato do Team no banco.",
+  "Real Madrid": 99,
+  "FC Barcelona": 97,
+  "Barcelona": 97,
+  "Juventus FC": 90,
+  "Inter Milan": 90,
+  "AC Milan": 90,
+  "Bayern Munich": 95,
+  "Liverpool FC": 93,
+  "Manchester United": 90,
+  "Arsenal FC": 85,
+  "Athletic Bilbao": 80,
+  "Borussia Dortmund": 85,
+  "Paris Saint-Germain": 85
+}

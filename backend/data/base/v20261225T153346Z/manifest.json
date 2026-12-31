@@ -8,6 +8,7 @@
     "leagues"
   ],
   "created_at": "2026-12-25T15:33:46.077517+00:00",
+  "currency_converted_brl_to_eur": true,
   "files": {
     "coaches": {
       "count": 15,
@@ -19,7 +20,7 @@
     },
     "players": {
       "count": 348,
-      "sha256": "c3281bc9b2b74accd24743fac71bcbefe4d07690532377c517063f68be697f1c"
+      "sha256": "5674734721f9790584f9c7a1ec8a757ada6ce2a3c7adcb5f85e3407387ce35cb"
     },
     "stadiums": {
       "count": 10,
@@ -27,7 +28,7 @@
     },
     "teams": {
       "count": 14,
-      "sha256": "c08cfb81bc2cc40ab9bc1c043498d128d208e1ef4c35c39b391ad810c79b0e3b"
+      "sha256": "b6cd4ea19e5a3c2fc77caca763b9ff38b68b8043d9f9346f797448e708546bce"
     }
   },
   "format_version": 1,

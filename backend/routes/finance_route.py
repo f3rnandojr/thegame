@@ -18,9 +18,10 @@ router = APIRouter(tags=["finance"])
 
 FIXED_OPERATIONAL_COST = 0
 
+# Em euro (convertido de reais / 6 nesta mesma conversao unica do baseline).
 TV_RIGHTS = {
-    1: 208000,
-    2: 65000,
+    1: 34667,
+    2: 10833,
 }
 
 
@@ -138,7 +139,8 @@ async def refresh_team_finance_snapshot(team: Team, now: Optional[datetime] = No
     team.finances.monthly_income = snapshot["income"]
     team.finances.monthly_expenses = snapshot["expenses"]
     team.finances.monthly_balance = snapshot["net"]
-    team.finances.wage_budget = snapshot["player_expenses"]
+    # Teto de folha = folha atual do elenco x 1,15 (nao mais % do saldo do clube).
+    team.finances.wage_budget = round(snapshot["player_expenses"] * 1.15)
     team.finances.sponsorship_ids = snapshot["sponsorship_ids"]
     team.coach_salary = snapshot["coach_salary"]
     team.is_in_debt = team.finances.balance < 0
@@ -565,64 +567,9 @@ async def season_projection(world_id: str = Query("legacy")):
 
 
 # ── Transfer ───────────────────────────────────────────────────────────────────
-
-def _player_min_prestige(overall: float) -> int:
-    ovr = int(overall)
-    if ovr >= 82: return 78
-    if ovr >= 77: return 68
-    if ovr >= 72: return 58
-    if ovr >= 67: return 48
-    if ovr >= 62: return 38
-    return 25
-
-
-def _check_prestige_compatibility(player: Player, to_team: Team) -> tuple[bool, str]:
-    from datetime import timezone
-    ovr   = float(player.overall or 0)
-    age   = int(player.age or 25)
-    moral = float(player.moral or 6.5)
-    matches = int(player.monthly_matches or 0)
-    salary  = int(player.salary or 0)
-    dest_prestige = int(to_team.prestige or 50)
-
-    # ── Exceção 1: veterano ─────────────────────────────────────────────
-    if age > 32:
-        return True, ""
-
-    # ── Exceção 2: contrato expirando em ≤6 meses ───────────────────────
-    if player.contract_end:
-        now = datetime.utcnow()
-        end = player.contract_end.replace(tzinfo=None) if player.contract_end.tzinfo else player.contract_end
-        months_left = (end.year - now.year) * 12 + (end.month - now.month)
-        if months_left <= 6:
-            return True, ""
-
-    # ── Prestige mínimo exigido pelo jogador ────────────────────────────
-    min_prest = _player_min_prestige(ovr)
-
-    # Exceção 3: jogador infeliz (moral < 6.0) → aceita prestige -30
-    if moral < 6.0:
-        min_prest = max(0, min_prest - 30)
-
-    # Exceção 4: pouco minutagem (< 5 partidas no mês) → aceita prestige -20
-    if matches < 5:
-        min_prest = max(0, min_prest - 20)
-
-    if dest_prestige < min_prest:
-        return False, (
-            f"{player.name} (OVR {int(ovr)}) exige um clube com prestígio mínimo {min_prest}. "
-            f"{to_team.name} tem prestígio {dest_prestige}."
-        )
-
-    # ── Teto salarial por prestígio ─────────────────────────────────────
-    salary_cap = dest_prestige * 1500
-    if salary > salary_cap:
-        return False, (
-            f"Salário de {player.name} (R$ {salary:,}) excede o teto do {to_team.name} "
-            f"(prestígio {dest_prestige} → teto R$ {salary_cap:,}/mês)."
-        )
-
-    return True, ""
+# Compatibilidade de prestige/moral/minutagem: ver services/transfer_service.py
+# TransferService.check_destination_acceptance (serviço comum, usado tambem
+# pelo motor de IA em _decide_and_apply).
 
 
 class TransferRequest(BaseModel):
@@ -646,7 +593,8 @@ async def process_transfer(req: TransferRequest):
     if not player:
         raise HTTPException(404, "Jogador nao encontrado")
 
-    ok, reason = _check_prestige_compatibility(player, to_team)
+    from services.transfer_service import TransferService
+    ok, reason = await TransferService.check_destination_acceptance(player, from_team, to_team)
     if not ok:
         raise HTTPException(400, reason)
 

@@ -26,6 +26,17 @@ MIN_SQUAD_SIZE = 18
 MIN_GOALKEEPERS = 2
 REPLACEMENT_MAX_OVERALL_GAP = 3
 
+# --- Recusa do jogador por destino (prestige/moral/minutagem) ---
+PLAYER_VETERAN_AGE_EXEMPT = 32
+PLAYER_CONTRACT_MONTHS_EXEMPT = 6
+PLAYER_LOW_MORAL_THRESHOLD = 6.0
+PLAYER_LOW_MORAL_RELIEF = 30
+PLAYER_LOW_MINUTES_MATCHES = 5
+PLAYER_LOW_MINUTES_RELIEF = 20
+ESSENTIAL_PRESTIGE_MARGIN = 15
+PLAYER_VETERAN_PRESTIGE_RELIEF = 15
+PLAYER_SALARY_TOLERANCE = 0.20
+
 
 class TransferService:
     @staticmethod
@@ -1039,6 +1050,71 @@ class TransferService:
         return None
 
     @staticmethod
+    def _player_min_prestige(overall: float) -> int:
+        ovr = int(overall)
+        if ovr >= 82: return 78
+        if ovr >= 77: return 68
+        if ovr >= 72: return 58
+        if ovr >= 67: return 48
+        if ovr >= 62: return 38
+        return 25
+
+    @staticmethod
+    async def check_destination_acceptance(
+        player: Player, seller: Team | None, destination_team: Team,
+        offered_salary: int | None = None,
+    ) -> tuple[bool, str]:
+        """Jogador pode recusar o destino por prestige incompativel, com excecoes
+        de idade, contrato perto do fim, moral baixa e pouca minutagem. Jogador
+        essencial no clube atual (_is_essential_player) e mais exigente. Teto
+        salarial: so recusa se a oferta cair abaixo do salario atual (com
+        tolerancia); orcamento do comprador ja e validado em _can_absorb_salary.
+        Reaproveitado tanto pelo motor de IA quanto pelas propostas do usuario
+        (routes/finance_route.py)."""
+        ovr = float(player.overall or 0)
+        age = int(player.age or 25)
+        moral = float(player.moral or 6.5)
+        matches = int(player.monthly_matches or 0)
+        current_salary = int(player.salary or 0)
+        dest_prestige = int(destination_team.prestige or 50)
+
+        min_prest = TransferService._player_min_prestige(ovr)
+        if age > PLAYER_VETERAN_AGE_EXEMPT:
+            min_prest = max(0, min_prest - PLAYER_VETERAN_PRESTIGE_RELIEF)
+
+        if player.contract_end:
+            now = datetime.utcnow()
+            end = player.contract_end.replace(tzinfo=None) if player.contract_end.tzinfo else player.contract_end
+            months_left = (end.year - now.year) * 12 + (end.month - now.month)
+            if months_left <= PLAYER_CONTRACT_MONTHS_EXEMPT:
+                return True, ""
+
+        if seller and await TransferService._is_essential_player(player, seller):
+            min_prest += ESSENTIAL_PRESTIGE_MARGIN
+
+        if moral < PLAYER_LOW_MORAL_THRESHOLD:
+            min_prest = max(0, min_prest - PLAYER_LOW_MORAL_RELIEF)
+
+        if matches < PLAYER_LOW_MINUTES_MATCHES:
+            min_prest = max(0, min_prest - PLAYER_LOW_MINUTES_RELIEF)
+
+        if dest_prestige < min_prest:
+            return False, (
+                f"{player.name} (OVR {int(ovr)}) exige um clube com prestigio minimo {min_prest}. "
+                f"{destination_team.name} tem prestigio {dest_prestige}."
+            )
+
+        if offered_salary is not None:
+            min_acceptable_salary = round(current_salary * (1 - PLAYER_SALARY_TOLERANCE))
+            if offered_salary < min_acceptable_salary:
+                return False, (
+                    f"{player.name} recusou: salario oferecido (R$ {offered_salary:,}) fica abaixo do atual "
+                    f"(R$ {current_salary:,}, tolerancia {int(PLAYER_SALARY_TOLERANCE*100)}%)."
+                )
+
+        return True, ""
+
+    @staticmethod
     def _player_rejects_weak_league(player: Player, destination_team: Team) -> bool:
         """Even with both clubs agreed, a strong player can refuse a loan to a club/division he sees as beneath him."""
         overall = float(player.overall or 0)
@@ -1190,6 +1266,12 @@ class TransferService:
                 remaining_gks = sum(1 for p in remaining if TransferService._position_value(p.position) == "GK")
                 if remaining_gks < MIN_GOALKEEPERS:
                     return "refused", f"{from_team.name} recusou a venda. Ficaria com menos de {MIN_GOALKEEPERS} goleiros."
+
+            accepts, refusal_reason = await TransferService.check_destination_acceptance(
+                player, from_team, to_team, offered_salary=offer_details.get("offered_salary"),
+            )
+            if not accepts:
+                return "refused", refusal_reason
 
             from_team.finances.balance += offered
             to_team.finances.balance -= offered

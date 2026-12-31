@@ -615,14 +615,15 @@ def calculate_overall(position: str, attrs) -> int:
     return 0
 
 
+# Valores em euro (convertidos de reais ÷ 6 nesta mesma conversao unica do baseline).
 def calculate_market_value(overall: int, age: int, potential: int = 0) -> int:
     ovr = int(overall)
-    if ovr >= 80:   base = 6_000_000
-    elif ovr >= 75: base = 3_500_000
-    elif ovr >= 70: base = 2_000_000
-    elif ovr >= 65: base = 1_000_000
-    elif ovr >= 60: base = 500_000
-    else:           base = 200_000
+    if ovr >= 80:   base = 1_000_000
+    elif ovr >= 75: base = 583_333
+    elif ovr >= 70: base = 333_333
+    elif ovr >= 65: base = 166_667
+    elif ovr >= 60: base = 83_333
+    else:           base = 33_333
 
     if age <= 19:   age_mult = 1.8
     elif age <= 21: age_mult = 1.5
@@ -672,7 +673,7 @@ async def seed():
             p.overall = calculate_overall(pos.value, attrs)
             p.market_value = calculate_market_value(p.overall, age)
             p.contract_end = CONTRACT_DATES.get(name, datetime(2027, 6, 30))
-            p.salary = SALARIES.get(name, 80000)
+            p.salary = SALARIES.get(name, 13333)
             p.potential, p.growth_rate = get_potential_growth(name, age, p.overall)
             await p.save()
             starter_ids.append(str(p.id))
@@ -686,7 +687,7 @@ async def seed():
             p.overall = calculate_overall(pos.value, attrs)
             p.market_value = calculate_market_value(p.overall, age)
             p.contract_end = CONTRACT_DATES.get(name, datetime(2027, 6, 30))
-            p.salary = SALARIES.get(name, 80000)
+            p.salary = SALARIES.get(name, 13333)
             p.potential, p.growth_rate = get_potential_growth(name, age, p.overall)
             await p.save()
             bench_ids.append(str(p.id))
@@ -716,7 +717,7 @@ async def seed():
             p.overall = calculate_overall(pos.value, attrs)
             p.market_value = calculate_market_value(p.overall, age)
             p.contract_end = CONTRACT_DATES.get(name, datetime(2027, 6, 30))
-            p.salary = SALARIES.get(name, 80000)
+            p.salary = SALARIES.get(name, 13333)
             p.potential, p.growth_rate = get_potential_growth(name, age, p.overall)
             await p.save()
             starter_ids.append(str(p.id))
@@ -730,7 +731,7 @@ async def seed():
             p.overall = calculate_overall(pos.value, attrs)
             p.market_value = calculate_market_value(p.overall, age)
             p.contract_end = CONTRACT_DATES.get(name, datetime(2027, 6, 30))
-            p.salary = SALARIES.get(name, 80000)
+            p.salary = SALARIES.get(name, 13333)
             p.potential, p.growth_rate = get_potential_growth(name, age, p.overall)
             await p.save()
             bench_ids.append(str(p.id))
@@ -770,7 +771,7 @@ async def seed_atletico():
         p.overall = calculate_overall(pos.value, attrs)
         p.market_value = calculate_market_value(p.overall, age)
         p.contract_end = CONTRACT_DATES.get(name, datetime(2027, 6, 30))
-        p.salary = SALARIES.get(name, 80000)
+        p.salary = SALARIES.get(name, 13333)
         p.potential, p.growth_rate = get_potential_growth(name, age, p.overall)
         await p.save()
         starter_ids.append(str(p.id))
@@ -784,7 +785,7 @@ async def seed_atletico():
         p.overall = calculate_overall(pos.value, attrs)
         p.market_value = calculate_market_value(p.overall, age)
         p.contract_end = CONTRACT_DATES.get(name, datetime(2027, 6, 30))
-        p.salary = SALARIES.get(name, 80000)
+        p.salary = SALARIES.get(name, 13333)
         p.potential, p.growth_rate = get_potential_growth(name, age, p.overall)
         await p.save()
         bench_ids.append(str(p.id))
@@ -824,7 +825,7 @@ async def seed_extra_bench():
             p.overall = calculate_overall(pos.value, attrs)
             p.market_value = calculate_market_value(p.overall, age)
             p.contract_end = CONTRACT_DATES.get(name, datetime(2027, 6, 30))
-            p.salary = SALARIES.get(name, 80000)
+            p.salary = SALARIES.get(name, 13333)
             p.potential, p.growth_rate = get_potential_growth(name, age, p.overall)
             await p.save()
             team.bench_ids.append(str(p.id))

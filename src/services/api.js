@@ -104,6 +104,7 @@ export const saveAPI = {
   delete: (id) => api.delete(`/save/${normalizeId(id)}`),
   selectTeam: (id, data) => api.post(`/save/${normalizeId(id)}/select-team`, data),
   acceptManagerOffer: (id, teamId) => api.post(`/save/${normalizeId(id)}/manager/accept`, { team_id: normalizeId(teamId) }),
+  setDisplayCurrency: (id, displayCurrency) => api.post(`/save/${normalizeId(id)}/display-currency`, { display_currency: displayCurrency }),
 }
 
 export const playerStatsAPI = {

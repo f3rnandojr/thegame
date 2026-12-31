@@ -20,9 +20,16 @@ from models.team import Team
 from scripts.base_snapshot import latest_snapshot, load_snapshot
 from services.contract_rules import auto_renew_club_sponsorships
 from services.league_service import create_league_with_calendar
+from services.europe_lab_service import EUROPE_COUNTRIES
+from services.prestige_service import recalculate_world_prestige
 
 
 MIN_TEAMS_PER_DIVISION = 2
+
+# Mundo-fonte europeu, imutavel, reconstruido por scripts/build_europe_baseline.py.
+# "Novo Jogo" clona Brasil do baseline-arquivo e paises europeus daqui -- nunca
+# mais de um save ao vivo qualquer.
+EUROPE_BASELINE_WORLD_ID = "europe_baseline"
 
 
 def _new_ids(documents: list[dict]) -> dict[str, ObjectId]:
@@ -120,11 +127,7 @@ async def live_country_clubs(source_world_id: str) -> dict[str, list[dict]]:
     return clubs_by_country
 
 
-def describe_baseline_countries() -> dict:
-    """Read-only preview of which (country, division) groups in the baseline snapshot
-    have enough clubs to form a championship, and which are left out and why."""
-    snapshot = load_snapshot(latest_snapshot())
-    teams = snapshot["teams"]
+def _describe_countries_from_teams(teams: list[dict]) -> dict:
     grouped: dict[tuple[str, int], int] = defaultdict(int)
     for team in teams:
         division = team.get("division")
@@ -150,6 +153,102 @@ def describe_baseline_countries() -> dict:
     for item in countries:
         item["divisions"].sort(key=lambda d: d["division"])
     return {"countries": countries, "excluded": excluded}
+
+
+def describe_baseline_countries() -> dict:
+    """Read-only preview of which (country, division) groups in the baseline snapshot
+    have enough clubs to form a championship, and which are left out and why."""
+    snapshot = load_snapshot(latest_snapshot())
+    return _describe_countries_from_teams(snapshot["teams"])
+
+
+async def _europe_baseline_teams() -> list[dict]:
+    return await Team.get_pymongo_collection().find({"world_id": EUROPE_BASELINE_WORLD_ID}).to_list(length=None)
+
+
+async def describe_new_game_countries() -> dict:
+    """Preview for Novo Jogo: Brasil do baseline-arquivo + paises europeus do
+    mundo-fonte europeu imutavel -- nunca de um save ao vivo qualquer."""
+    file_snapshot = load_snapshot(latest_snapshot())
+    brazil_teams = [t for t in file_snapshot["teams"] if (t.get("country") or "Brasil") == "Brasil"]
+    europe_teams = await _europe_baseline_teams()
+    merged = _describe_countries_from_teams(brazil_teams + europe_teams)
+    return merged
+
+
+async def new_game_country_clubs() -> dict[str, list[dict]]:
+    """Clubs per country for the Novo Jogo club picker, same sources as
+    describe_new_game_countries (file baseline for Brasil, europe_baseline
+    for European countries)."""
+    file_snapshot = load_snapshot(latest_snapshot())
+    brazil_teams = [t for t in file_snapshot["teams"] if (t.get("country") or "Brasil") == "Brasil"]
+    europe_teams = await _europe_baseline_teams()
+
+    by_country: dict[str, list[dict]] = defaultdict(list)
+    for team in brazil_teams + europe_teams:
+        country = team.get("country") or "Brasil"
+        player_count = 0
+        if team.get("starter_ids") or team.get("bench_ids"):
+            player_count = len(team.get("starter_ids") or []) + len(team.get("bench_ids") or [])
+        by_country[country].append({
+            "name": team.get("name"),
+            "division": int(team.get("division") or 1),
+            "prestige": int(team.get("prestige") or 50),
+            "logo_url": team.get("logo_url"),
+            "player_count": player_count,
+        })
+    for country, clubs in by_country.items():
+        clubs.sort(key=lambda c: (-c["prestige"], c["name"]))
+    return dict(by_country)
+
+
+async def create_new_game_world(countries: list[str] | None = None) -> tuple[GameSave, list[League]]:
+    """Novo Jogo: Brasil vem do baseline-arquivo, paises europeus vem do
+    mundo-fonte europeu imutavel (nunca de um save ao vivo qualquer)."""
+    wanted = set(countries) if countries else None
+    want_brazil = wanted is None or "Brasil" in wanted
+    want_europe_countries = (
+        EUROPE_COUNTRIES if wanted is None else [c for c in EUROPE_COUNTRIES if c in wanted]
+    )
+
+    teams: list[dict] = []
+    players: list[dict] = []
+    coaches: list[dict] = []
+    stadiums: list[dict] = []
+
+    if want_brazil:
+        file_snapshot = load_snapshot(latest_snapshot())
+        brazil_teams = [t for t in file_snapshot["teams"] if (t.get("country") or "Brasil") == "Brasil"]
+        brazil_ids = {str(t["_id"]) for t in brazil_teams}
+        teams.extend(brazil_teams)
+        players.extend([
+            p for p in file_snapshot["players"]
+            if str(p.get("team_id")) in brazil_ids or str(p.get("owner_team_id")) in brazil_ids
+        ])
+        brazil_coach_ids = {str(t["coach_id"]) for t in brazil_teams if t.get("coach_id")}
+        coaches.extend([c for c in file_snapshot["coaches"] if str(c["_id"]) in brazil_coach_ids or c.get("available")])
+        brazil_stadium_ids = {str(t["stadium_id"]) for t in brazil_teams if t.get("stadium_id")}
+        stadiums.extend([s for s in file_snapshot.get("stadiums", []) if str(s["_id"]) in brazil_stadium_ids])
+
+    if want_europe_countries:
+        europe_snapshot = await _load_live_snapshot(EUROPE_BASELINE_WORLD_ID)
+        europe_teams = [t for t in europe_snapshot["teams"] if t.get("country") in want_europe_countries]
+        europe_ids = {str(t["_id"]) for t in europe_teams}
+        teams.extend(europe_teams)
+        players.extend([
+            p for p in europe_snapshot["players"]
+            if str(p.get("team_id")) in europe_ids or str(p.get("owner_team_id")) in europe_ids
+        ])
+        europe_coach_ids = {str(t["coach_id"]) for t in europe_teams if t.get("coach_id")}
+        coaches.extend([c for c in europe_snapshot["coaches"] if str(c["_id"]) in europe_coach_ids])
+        europe_stadium_ids = {str(t["stadium_id"]) for t in europe_teams if t.get("stadium_id")}
+        stadiums.extend([s for s in europe_snapshot.get("stadiums", []) if str(s["_id"]) in europe_stadium_ids])
+
+    if not teams:
+        raise RuntimeError("Nenhum pais valido selecionado para o novo save.")
+
+    snapshot = {"teams": teams, "players": players, "coaches": coaches, "stadiums": stadiums}
+    return await _clone_world(snapshot)
 
 
 async def _load_live_snapshot(source_world_id: str) -> dict[str, list[dict]]:
@@ -240,6 +339,12 @@ async def _clone_world(snapshot: dict, allowed_team_ids: set[str] | None = None)
         new_id = str(team_ids[old_id])
         division = team.get("division")
         country = team.get("country") or "Brasil"
+        if country in EUROPE_COUNTRIES:
+            profile = team.get("transfer_profile") or {}
+            markets = list(profile.get("preferred_market") or ["domestic", "latam"])
+            if "europe" not in markets:
+                markets.append("europe")
+            team["transfer_profile"] = {**profile, "preferred_market": markets}
         if division is not None:
             grouped[(country, int(division))].append(new_id)
         cloned_team_names[new_id] = team.get("name", "Time")
@@ -326,5 +431,17 @@ async def _clone_world(snapshot: dict, allowed_team_ids: set[str] | None = None)
     save.updated_at = datetime.utcnow()
     await save.replace()
     await GameState(world_id=world_id, user_id="default", current_season=2026).insert()
+    await recalculate_world_prestige(world_id)
     await auto_renew_club_sponsorships(world_id, "2026", [str(team_id) for team_id in team_ids.values()])
+
+    # Patrocinios deste mundo acabaram de ser negociados (prestige-based);
+    # monthly_income/wage_budget herdados da fonte nao valem mais -- recalcula
+    # com os dados reais deste mundo, sem tocar no saldo.
+    from routes.finance_route import refresh_team_finance_snapshot
+    season_start = datetime(2026, 1, 1)
+    for team_id in team_ids.values():
+        team_doc = await Team.get(team_id)
+        if team_doc:
+            await refresh_team_finance_snapshot(team_doc, season_start)
+
     return save, leagues

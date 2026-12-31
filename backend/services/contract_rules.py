@@ -62,27 +62,42 @@ SPONSOR_NAME_POOL = {
     "general": ["PixBet", "Betano", "Unimed", "Havan"],
 }
 
+# Tabela de valores anuais (euro) por piso de prestige, por categoria. Config
+# editavel: so mexer nos numeros abaixo para reajustar. Usada tanto na
+# negociacao inicial quanto na renovacao de patrocinio (mesma tabela).
+SPONSOR_VALUE_BY_PRESTIGE_TIER: list[tuple[int, dict[str, int]]] = [
+    (90, {"main": 40_000_000, "kit_supplier": 7_000_000, "general": 3_000_000}),
+    (80, {"main": 25_000_000, "kit_supplier": 5_000_000, "general": 2_000_000}),
+    (70, {"main": 15_000_000, "kit_supplier": 3_000_000, "general": 1_500_000}),
+    (60, {"main": 8_000_000, "kit_supplier": 2_000_000, "general": 1_000_000}),
+    (45, {"main": 4_000_000, "kit_supplier": 1_000_000, "general": 500_000}),
+    (0, {"main": 2_000_000, "kit_supplier": 500_000, "general": 300_000}),
+]
 
-def _sponsor_reputation_multiplier(prestige: int) -> float:
-    return 0.65 + (max(1, min(100, int(prestige or 50))) / 100)
+# Multiplicador por pais do clube. Resto da Europa cai no default.
+SPONSOR_COUNTRY_MULTIPLIER: dict[str, float] = {
+    "Inglaterra": 1.2,
+    "Brasil": 0.35,
+}
+SPONSOR_COUNTRY_MULTIPLIER_DEFAULT = 1.0  # resto da Europa (Alemanha, Italia, Espanha, Franca, ...)
 
 
-def _sponsor_market_modifier(position: int | None, total: int) -> float:
-    if not position:
-        return 1.0
-    if position <= 4:
-        return 1.15
-    if total and position > max(total - 4, 0):
-        return 0.82
-    return 1.0
+def _sponsor_tier_value(prestige: int, category: str) -> int:
+    prestige = max(0, min(100, int(prestige or 50)))
+    for threshold, values in SPONSOR_VALUE_BY_PRESTIGE_TIER:
+        if prestige >= threshold:
+            return values[category]
+    return SPONSOR_VALUE_BY_PRESTIGE_TIER[-1][1][category]
+
+
+def _sponsor_country_multiplier(country: str | None) -> float:
+    return SPONSOR_COUNTRY_MULTIPLIER.get(country or "", SPONSOR_COUNTRY_MULTIPLIER_DEFAULT)
 
 
 async def auto_renew_club_sponsorships(world_id: str, next_season: str, team_ids: list[str]) -> list[dict]:
     """Board negotiates sponsorships for every club at season transition; no user approval needed."""
-    from models.league import League
     from models.sponsor import Sponsor
     from models.sponsorship import Sponsorship
-    from models.standings import Standings
     from models.user_team import UserTeam
 
     year = int(str(next_season)[:4]) if str(next_season)[:4].isdigit() else datetime.utcnow().year
@@ -90,26 +105,13 @@ async def auto_renew_club_sponsorships(world_id: str, next_season: str, team_ids
     user_team = await UserTeam.find_one(UserTeam.world_id == world_id)
     user_team_id = str(user_team.team_id) if user_team else None
 
-    leagues = await League.find(League.world_id == world_id).to_list()
-    standings_cache: dict[str, list[Standings]] = {}
     signed = []
     for team_id in team_ids:
         team = await get_in_world(Team, team_id, world_id)
         if not team:
             continue
-        league = next((item for item in leagues if team_id in (item.teams or [])), None)
-        position, total = None, 0
-        if league:
-            league_id = str(league.id)
-            if league_id not in standings_cache:
-                standings_cache[league_id] = await Standings.find(
-                    Standings.league_id == league_id, Standings.world_id == world_id
-                ).to_list()
-            rows = standings_cache[league_id]
-            row = next((r for r in rows if r.team_id == team_id), None)
-            position, total = (row.position, len(rows)) if row else (None, len(rows))
 
-        for category, (label, base_value, duration_years) in SPONSOR_CATEGORIES.items():
+        for category, (label, _base_value, duration_years) in SPONSOR_CATEGORIES.items():
             active = await Sponsorship.find_one(
                 Sponsorship.team_id == team_id,
                 Sponsorship.category == category,
@@ -120,8 +122,7 @@ async def auto_renew_club_sponsorships(world_id: str, next_season: str, team_ids
                 continue
             sponsor_name = random.choice(SPONSOR_NAME_POOL[category])
             value_per_year = int(round(
-                base_value * 12 * _sponsor_reputation_multiplier(team.prestige)
-                * _sponsor_market_modifier(position, total) / 1000
+                _sponsor_tier_value(team.prestige, category) * _sponsor_country_multiplier(team.country) / 1000
             )) * 1000
             sponsor = await Sponsor.find_one(Sponsor.name == sponsor_name, Sponsor.world_id == world_id)
             if not sponsor:

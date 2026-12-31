@@ -62,6 +62,15 @@ export const useMatchStore = create(persist((set, get) => ({
   activeSaveId: null,
   activeLeagueId: null,
 
+  // Moeda de exibicao (so formatacao, nao converte valor armazenado)
+  currency: 'BRL',
+  setCurrency: (currency) => set({ currency: currency === 'EUR' ? 'EUR' : 'BRL' }),
+  // Moeda em que os dados do save ATUAL estao gravados de fato (save.finance_currency).
+  // 'BRL' = save legado (numeros ja em reais, so troca o simbolo). 'EUR' = save novo
+  // (numeros em euro de verdade; exibir em BRL multiplica por FX_EUR_BRL).
+  financeCurrency: 'BRL',
+  setFinanceCurrency: (financeCurrency) => set({ financeCurrency: financeCurrency === 'EUR' ? 'EUR' : 'BRL' }),
+
   // Setters básicos
   setHomeTeam:    (team) => set({ homeTeam: team }),
   setAwayTeam:    (team) => set({ awayTeam: team }),
@@ -266,5 +275,6 @@ export const useMatchStore = create(persist((set, get) => ({
   partialize: (state) => ({
     activeSaveId: state.activeSaveId,
     activeLeagueId: state.activeLeagueId,
+    currency: state.currency,
   }),
 }))

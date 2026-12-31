@@ -1,5 +1,6 @@
 ﻿import { useEffect, useMemo, useState } from 'react'
 import { financeAPI, userTeamAPI } from '../services/api'
+import { useMatchStore } from '../store'
 
 const SPONSOR_SLOTS = [
   { key: 'kit_supplier', label: 'Fornecedor de Material' },
@@ -15,12 +16,19 @@ const SECTION_LABELS = {
   camarote: 'Camarote',
 }
 
+const FX_EUR_BRL = 6
+
 function money(value) {
-  return new Intl.NumberFormat('pt-BR', {
+  const { currency, financeCurrency } = useMatchStore.getState()
+  const displayCurrency = currency || 'BRL'
+  const amount = financeCurrency === 'EUR' && displayCurrency === 'BRL'
+    ? Number(value || 0) * FX_EUR_BRL
+    : Number(value || 0)
+  return new Intl.NumberFormat(displayCurrency === 'EUR' ? 'de-DE' : 'pt-BR', {
     style: 'currency',
-    currency: 'BRL',
+    currency: displayCurrency,
     maximumFractionDigits: 0,
-  }).format(Number(value || 0))
+  }).format(amount)
 }
 
 function shortDate(value) {
@@ -29,6 +37,7 @@ function shortDate(value) {
 }
 
 export default function FinancePage({ navigate, embedded = false, leagueId = null, currentRound = null, saveId = null }) {
+  useMatchStore(s => s.currency) // re-renderiza quando a moeda de exibicao muda
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')

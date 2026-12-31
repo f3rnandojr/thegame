@@ -8,12 +8,22 @@ import NotificationsInbox from '../components/NotificationsInbox'
 import { countUnseen } from '../utils/notificationSeen'
 import FlagBadge from '../components/FlagBadge'
 
+const FX_EUR_BRL = 6
+
 function money(value) {
-  return new Intl.NumberFormat('pt-BR', {
+  const { currency, financeCurrency } = useMatchStore.getState()
+  const displayCurrency = currency || 'BRL'
+  // Save legado (financeCurrency 'BRL'): numeros ja sao reais, so troca o simbolo.
+  // Save novo (financeCurrency 'EUR'): numeros sao euro de verdade; exibir em
+  // R$ multiplica pelo cambio, exibir em € mostra o valor puro.
+  const amount = financeCurrency === 'EUR' && displayCurrency === 'BRL'
+    ? Number(value || 0) * FX_EUR_BRL
+    : Number(value || 0)
+  return new Intl.NumberFormat(displayCurrency === 'EUR' ? 'de-DE' : 'pt-BR', {
     style: 'currency',
-    currency: 'BRL',
+    currency: displayCurrency,
     maximumFractionDigits: 0,
-  }).format(Number(value || 0))
+  }).format(amount)
 }
 
 function shortDate(value) {
@@ -65,6 +75,8 @@ const NAV_GROUPS = [
 ]
 
 export default function SavePage({ navigate, saveId }) {
+  const currency = useMatchStore(s => s.currency)
+  const setCurrency = useMatchStore(s => s.setCurrency)
   const [tab, setTab] = useState(saveId ? 'league' : 'load')
   const [save, setSave] = useState(null)
   const [saves, setSaves] = useState([])
@@ -173,6 +185,12 @@ export default function SavePage({ navigate, saveId }) {
   useEffect(() => {
     refreshUnreadNotifications()
   }, [save?.user_team_id, save?.current_round, tab])
+
+  useEffect(() => {
+    if (!save) return
+    useMatchStore.getState().setFinanceCurrency(save.finance_currency || 'BRL')
+    useMatchStore.getState().setCurrency(save.display_currency || 'BRL')
+  }, [save?.save_id, save?.finance_currency, save?.display_currency])
 
   async function loadList() {
     const res = await saveAPI.list()
@@ -519,6 +537,21 @@ export default function SavePage({ navigate, saveId }) {
                     ▶ Jogar Partida
                   </button>
                 )}
+
+                <button
+                  onClick={() => {
+                    const next = currency === 'EUR' ? 'BRL' : 'EUR'
+                    setCurrency(next)
+                    if (save?.save_id) saveAPI.setDisplayCurrency(save.save_id, next).catch(() => {})
+                  }}
+                  title="Moeda de exibicao dos valores"
+                  style={{
+                    ...btnBase, padding: '10px 14px', fontFamily: 'var(--font-display)',
+                    background: 'var(--bg-card)', color: 'var(--text-secondary)',
+                  }}
+                >
+                  {currency === 'EUR' ? '€ EUR' : 'R$ BR'}
+                </button>
 
                 <button
                   onClick={() => { setTab('notifications'); setOpenMenu(null) }}

@@ -17,6 +17,12 @@ class GameSave(Document):
     user_team_id: Optional[str] = None
     user_team_name: Optional[str] = None
 
+    # finance_currency: moeda em que os dados deste mundo estao de fato
+    # gravados (nunca muda depois de criado). display_currency: so exibicao,
+    # o jogador pode trocar a qualquer momento.
+    finance_currency: str = "EUR"
+    display_currency: str = "BRL"
+
     balance: int = 0
     results: list[dict] = []
     manager_coach_id: Optional[str] = None

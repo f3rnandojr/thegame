@@ -1,12 +1,17 @@
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from models.team import Team
+from models.team import Team, TransferProfile
 from models.club_finances import ClubFinances
 from models.stadium import Stadium, StadiumSections, SectionPrices
 from models.player import Player, PlayerAttributes
 from models.coach import Coach, PlayStyle, Formation
+from datetime import datetime
+
 from services import club_import_service as svc
+from services.contract_rules import auto_renew_club_sponsorships
+from services.europe_lab_service import EUROPE_COUNTRIES
+from services.prestige_service import recalculate_world_prestige
 
 router = APIRouter(prefix="/club-import", tags=["club-import"])
 
@@ -111,10 +116,12 @@ async def import_clubs(req: ImportClubsRequest):
         capacity = club["stadium_capacity"] or 20000
         squad = sorted(svc.get_squad_for_club(club["external_id"]), key=lambda p: -p["overall"])
         squad_value = sum(p["market_value"] for p in squad)
-        # Clubes com elenco valioso (grandes europeus) precisam de folha compativel
-        # com o valor de mercado real, senao o teto de 15%/jogador trava todo mundo
-        # no minimo. Sem elenco (clube sem dados), cai no heuristico por estadio.
-        balance = max(capacity * 300, round(squad_value * 0.5)) if squad_value else capacity * 300
+        # Saldo inicial = 10% do valor do elenco (constante). Sem elenco (clube
+        # sem dados), cai no heuristico por capacidade do estadio.
+        balance = round(squad_value * 0.10) if squad_value else capacity * 300
+        transfer_profile = TransferProfile()
+        if club["country"] in EUROPE_COUNTRIES:
+            transfer_profile = TransferProfile(preferred_market=["domestic", "latam", "europe"])
         team = Team(
             world_id=req.world_id,
             name=club["name"],
@@ -122,6 +129,7 @@ async def import_clubs(req: ImportClubsRequest):
             division=1,
             external_id=club["external_id"],
             source=svc.SOURCE_NAME,
+            transfer_profile=transfer_profile,
             finances=ClubFinances(
                 balance=balance,
                 wage_budget=round(balance * 0.3),
@@ -160,9 +168,11 @@ async def import_clubs(req: ImportClubsRequest):
         team.coach_id = str(coach.id)
         await team.replace()
 
-        wage_budget_annual = team.finances.wage_budget
+        # Estimativa interna so para moldar o teto por jogador (nao e' o teto final do clube).
+        wage_budget_annual = round(balance * 0.3)
         starter_ids, bench_ids = [], []
         gk_assigned = False
+        squad_salaries = []
         for p in squad:
             is_starter = (p["position"] == "GK" and not gk_assigned) or (len(starter_ids) < 11 and p["position"] != "GK")
             is_starter = is_starter and len(starter_ids) < 11
@@ -187,6 +197,7 @@ async def import_clubs(req: ImportClubsRequest):
                 attributes=PlayerAttributes(**p["attributes"]),
             )
             await player.insert()
+            squad_salaries.append(salary)
             if is_starter:
                 starter_ids.append(str(player.id))
                 if p["position"] == "GK":
@@ -196,9 +207,22 @@ async def import_clubs(req: ImportClubsRequest):
         if squad:
             team.starter_ids = starter_ids
             team.bench_ids = bench_ids
+            # Folha maxima = folha real do elenco x 1,15 (nao mais % do saldo).
+            team.finances.wage_budget = round(sum(squad_salaries) * 1.15)
             await team.replace()
 
         created.append({"team_id": str(team.id), "name": club["name"], "players_imported": len(squad)})
+
+    if created:
+        await recalculate_world_prestige(req.world_id)
+        created_ids = [row["team_id"] for row in created]
+        await auto_renew_club_sponsorships(req.world_id, "2026", created_ids)
+        from routes.finance_route import refresh_team_finance_snapshot
+        season_start = datetime(2026, 1, 1)
+        for team_id in created_ids:
+            created_team = await Team.get(team_id)
+            if created_team:
+                await refresh_team_finance_snapshot(created_team, season_start)
 
     return {
         "status": "SUCCESS",

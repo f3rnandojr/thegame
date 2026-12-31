@@ -94,6 +94,8 @@ def serialize_save(save: GameSave) -> dict:
         "user_team_id": save.user_team_id,
         "user_team_name": save.user_team_name,
         "balance": save.balance,
+        "finance_currency": save.finance_currency,
+        "display_currency": save.display_currency,
         "results": save.results,
         "manager": {
             "name": "Você",
@@ -260,6 +262,9 @@ async def select_save_team(save_id: str, req: SelectSaveTeamRequest):
     save.user_team_name = team.name
     save.save_name = f"Meu Save - {team.name}"
     save.balance = int(getattr(team.finances, "balance", 0) or 0)
+    # Moeda de exibicao default pelo pais do clube escolhido; o jogador pode
+    # trocar depois (America do Sul = R$, Europa = €).
+    save.display_currency = "BRL" if (team.country or "Brasil") == "Brasil" else "EUR"
     manager = await appoint_user_manager(save, team, save.current_round, "appointed" if not save.manager_history else "accepted_job")
     if not manager:
         raise HTTPException(409, "A mudança não atende às regras de atratividade ou ao limite de trocas do treinador.")
@@ -315,6 +320,22 @@ async def accept_manager_offer(save_id: str, req: AcceptManagerOfferRequest):
         await UserTeam(world_id=save.world_id, team_id=str(team.id)).insert()
     await save.replace()
     await _notify_season_sponsorship_summary(save.world_id, str(team.id), team.name, save.season)
+    return serialize_save(save)
+
+
+class SetDisplayCurrencyRequest(BaseModel):
+    display_currency: str
+
+
+@router.post("/{save_id}/display-currency")
+async def set_display_currency(save_id: str, req: SetDisplayCurrencyRequest):
+    save = await GameSave.get(save_id)
+    if not save:
+        raise HTTPException(404, "Save nao encontrado")
+    if req.display_currency not in ("BRL", "EUR"):
+        raise HTTPException(400, "Moeda invalida: use BRL ou EUR")
+    save.display_currency = req.display_currency
+    await save.replace()
     return serialize_save(save)
 
 

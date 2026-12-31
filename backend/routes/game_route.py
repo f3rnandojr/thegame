@@ -27,10 +27,9 @@ from services.game_state_service import get_or_create_game_state, reset_game_sta
 from services.league_service import create_league_with_calendar
 from services.transfer_service import TransferService
 from services.world_service import (
-    create_world_from_live_source,
-    describe_live_countries,
-    live_country_clubs,
-    resolve_new_game_source_world_id,
+    create_new_game_world,
+    describe_new_game_countries,
+    new_game_country_clubs,
 )
 
 
@@ -618,12 +617,11 @@ def _flag_emoji(country: str) -> str:
 
 @router.get("/new-game/options")
 async def new_game_options():
-    """No DB writes: countries/divisions eligible for a new game (same clubs the
-    Lab already uses, read from the player's own live save), plus clubs per
-    country, so the frontend can build the Novo Jogo wizard."""
-    source_world_id = await resolve_new_game_source_world_id()
-    info = await describe_live_countries(source_world_id)
-    clubs_by_country = await live_country_clubs(source_world_id)
+    """No DB writes: countries/divisions eligible for a new game (Brasil from the
+    file baseline, Europe from the immutable europe_baseline world), plus clubs
+    per country, so the frontend can build the Novo Jogo wizard."""
+    info = await describe_new_game_countries()
+    clubs_by_country = await new_game_country_clubs()
     for entry in info["countries"]:
         entry["flag"] = _flag_emoji(entry["country"])
         entry["clubs"] = clubs_by_country.get(entry["country"], [])
@@ -642,8 +640,7 @@ async def new_game(req: NewGameRequest | None = None):
     req = req or NewGameRequest()
     async with new_game_lock:
         try:
-            source_world_id = await resolve_new_game_source_world_id()
-            save, leagues = await create_world_from_live_source(source_world_id, req.countries)
+            save, leagues = await create_new_game_world(req.countries)
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Falha ao clonar o save: {exc}") from exc
         primary_league = next(
