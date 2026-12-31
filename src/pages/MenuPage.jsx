@@ -1,28 +1,4 @@
-import { useRef, useState } from 'react'
-import { gameAPI } from '../services/api'
-
-export default function MenuPage({ navigate }) {
-  const [starting, setStarting] = useState(false)
-  const [error, setError] = useState('')
-  const startingRef = useRef(false)
-
-  async function handleNewGame() {
-    if (startingRef.current) return
-    startingRef.current = true
-    setStarting(true)
-    setError('')
-    try {
-      const res = await gameAPI.newGame()
-      navigate('league', { leagueId: res.data?.league_id, saveId: res.data?.save_id })
-    } catch (err) {
-      console.error(err)
-      setError('Erro ao iniciar novo jogo.')
-    } finally {
-      startingRef.current = false
-      setStarting(false)
-    }
-  }
-
+﻿export default function MenuPage({ navigate }) {
   const btnBase = {
     cursor: 'pointer', fontFamily: 'var(--font-display)', fontWeight: 800,
     textTransform: 'uppercase', letterSpacing: '0.12em', border: 'none',
@@ -50,20 +26,13 @@ export default function MenuPage({ navigate }) {
         </div>
       </div>
 
-      <button disabled={starting} onClick={handleNewGame} style={{
+      <button onClick={() => navigate('new-game')} style={{
         ...btnBase, padding: '20px 0',
-        background: 'linear-gradient(90deg, #00c853, #00e676)',
-        color: '#001a0d', boxShadow: '0 4px 24px rgba(0,230,118,0.28)',
-        opacity: starting ? 0.7 : 1,
+        background: 'linear-gradient(90deg, #1e3a8a, #3b82f6)',
+        color: '#ffffff', boxShadow: '0 4px 24px rgba(59,130,246,0.28)',
       }}>
-        {starting ? 'Iniciando...' : 'Novo Jogo'}
+        Novo Jogo
       </button>
-
-      {error && (
-        <div style={{ color: '#ef5350', fontSize: 12, fontFamily: 'var(--font-display)' }}>
-          {error}
-        </div>
-      )}
 
       <button onClick={() => navigate('save')} style={{
         ...btnBase, padding: '20px 0',

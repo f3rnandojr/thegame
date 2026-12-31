@@ -3,16 +3,16 @@
   --bg-secondary: #101720;
   --bg-card: #141c26;
   --bg-field: #1a3a1a;
-  --accent: #22d37f;
-  --accent-dim: #16a864;
-  --accent-glow: rgba(34, 211, 127, 0.15);
+  --accent: #3b82f6;
+  --accent-dim: #1e3a8a;
+  --accent-glow: rgba(59, 130, 246, 0.15);
   --danger: #ff4444;
   --warning: #f4b740;
   --text-primary: #eef4f8;
   --text-secondary: #9aa8b5;
   --text-muted: #5d6d7b;
   --border: rgba(255,255,255,0.08);
-  --border-accent: rgba(34, 211, 127, 0.36);
+  --border-accent: rgba(59, 130, 246, 0.36);
   --home: #4ea8de;
   --away: #ff6b6b;
   --font-display: 'Barlow Condensed', sans-serif;
@@ -35,7 +35,7 @@ html, body, #root {
 
 body {
   background:
-    radial-gradient(circle at 16% 0%, rgba(34, 211, 127, 0.08), transparent 30%),
+    radial-gradient(circle at 16% 0%, rgba(59, 130, 246, 0.08), transparent 30%),
     radial-gradient(circle at 88% 10%, rgba(78, 168, 222, 0.08), transparent 28%),
     var(--bg-primary);
 }
@@ -174,7 +174,7 @@ button {
 .lab-field input:focus, .lab-field select:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
 .lab-primary-button {
   min-height: 42px; padding: 0 18px; border-radius: 6px;
-  background: linear-gradient(90deg, #00c853, #00e676); color: #001a0d;
+  background: #1e3a8a; color: #ffffff;
   font: 800 14px var(--font-display); letter-spacing: 0.04em; text-transform: uppercase;
   white-space: normal; transition: transform 120ms ease, opacity 120ms ease;
 }
@@ -205,7 +205,7 @@ button {
 .lab-cancel-button:hover:not(:disabled) { background: rgba(255,68,68,0.16); }
 .lab-cancel-button:disabled { opacity: 0.55; cursor: wait; }
 .lab-progress-track { height: 8px; overflow: hidden; border-radius: 99px; background: rgba(255,255,255,0.07); }
-.lab-progress-track > div { height: 100%; border-radius: inherit; background: linear-gradient(90deg, #00c853, #59f2a4); transition: width 300ms ease; }
+.lab-progress-track > div { height: 100%; border-radius: inherit; background: linear-gradient(90deg, #1e3a8a, #3b82f6); transition: width 300ms ease; }
 .lab-progress-meta { justify-content: space-between; gap: 12px; margin-top: 9px; color: var(--text-muted); font-size: 14px; flex-wrap: wrap; }
 .lab-division-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .lab-division-card { display: grid; align-content: start; gap: 8px; }
@@ -214,7 +214,7 @@ button {
 .lab-average-grid span { color: var(--text-muted); font: 14px var(--font-display); text-transform: uppercase; }
 .lab-average-grid strong { font: 700 17px var(--font-display); }
 .lab-champions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 9px; }
-.lab-champion-chip { padding: 5px 8px; border-radius: 5px; background: rgba(34,211,127,0.09); color: var(--text-secondary); font-size: 14px; }
+.lab-champion-chip { padding: 5px 8px; border-radius: 5px; background: rgba(59,130,246,0.12); color: var(--text-secondary); font-size: 14px; }
 .lab-champion-chip b { color: var(--accent); margin-left: 4px; }
 .lab-table-scroll { width: 100%; max-height: 520px; overflow: auto; border: 1px solid var(--border); border-radius: 7px; }
 .lab-table-filters { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 12px; }
@@ -241,7 +241,7 @@ button {
 .lab-team-venue-title strong { color: var(--text-primary); font: 700 14px var(--font-display); letter-spacing: 0.04em; text-transform: uppercase; }
 .lab-team-venue-title span { color: var(--text-muted); font-size: 14px; }
 .lab-team-record { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 7px; }
-.lab-team-record span { display: flex; justify-content: space-between; gap: 4px; padding: 6px 8px; border-radius: 4px; background: rgba(34,211,127,0.055); }
+.lab-team-record span { display: flex; justify-content: space-between; gap: 4px; padding: 6px 8px; border-radius: 4px; background: rgba(59,130,246,0.08); }
 .lab-team-record b { color: var(--accent); font: 700 14px var(--font-display); }
 .lab-team-record small { color: var(--text-muted); font-size: 14px; }
 .lab-team-stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }

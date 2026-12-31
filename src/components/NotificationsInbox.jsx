@@ -1,6 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
-import { notificationsAPI } from '../services/api'
+import { notificationsAPI, transferAPI } from '../services/api'
 import { markSeen, countUnseen, getSeenIds } from '../utils/notificationSeen'
+
+const PROPOSAL_STATUS_LABEL = {
+  pending: 'Pendente',
+  awaiting_user_review: 'Aguardando voce',
+  awaiting_user_decision: 'Aguardando voce',
+  accepted: 'Aceita',
+  refused: 'Recusada',
+  expired: 'Expirada',
+}
+
+const OFFER_TYPE_LABEL = {
+  buy: 'Compra',
+  loan: 'Emprestimo',
+  free_agent: 'Contrato',
+}
 
 function money(value) {
   return new Intl.NumberFormat('pt-BR', {
@@ -19,11 +34,15 @@ const STATUS_LABEL = {
 }
 
 export default function NotificationsInbox({ teamId, currentRound = 1, worldId = 'legacy', onManageContract, onChange }) {
+  const [tab, setTab] = useState('you')
   const [notifications, setNotifications] = useState([])
   const [selectedId, setSelectedId] = useState(null)
   const [loading, setLoading] = useState(true)
   const [message, setMessage] = useState('')
   const [seenTick, setSeenTick] = useState(0)
+  const [proposals, setProposals] = useState([])
+  const [proposalsLoading, setProposalsLoading] = useState(false)
+  const [proposalFilter, setProposalFilter] = useState('accepted')
 
   async function load() {
     if (!teamId) return
@@ -55,6 +74,45 @@ export default function NotificationsInbox({ teamId, currentRound = 1, worldId =
   useEffect(() => {
     load()
   }, [teamId, currentRound, worldId])
+
+  async function loadProposals() {
+    setProposalsLoading(true)
+    try {
+      const res = await transferAPI.listProposals(worldId, 50)
+      setProposals(res.data || [])
+    } finally {
+      setProposalsLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (tab === 'market') loadProposals()
+  }, [tab, worldId])
+
+  const sortedNotifications = useMemo(() => {
+    const actionNeeded = n => n.type === 'transfer_offer' && n.status === 'PENDING'
+    return [...notifications].sort((a, b) => {
+      const aAction = actionNeeded(a) ? 1 : 0
+      const bAction = actionNeeded(b) ? 1 : 0
+      if (aAction !== bAction) return bAction - aAction
+      return 0
+    })
+  }, [notifications])
+
+  const filteredProposals = useMemo(() => {
+    if (proposalFilter === 'all') return proposals
+    return proposals.filter(p => p.status === proposalFilter)
+  }, [proposals, proposalFilter])
+
+  const proposalsByDay = useMemo(() => {
+    const groups = new Map()
+    for (const proposal of filteredProposals) {
+      const day = proposal.created_at_day
+      if (!groups.has(day)) groups.set(day, [])
+      groups.get(day).push(proposal)
+    }
+    return [...groups.entries()].sort((a, b) => b[0] - a[0])
+  }, [filteredProposals])
 
   const selected = useMemo(
     () => notifications.find(notification => notification.id === selectedId) ?? notifications[0],
@@ -98,10 +156,10 @@ export default function NotificationsInbox({ teamId, currentRound = 1, worldId =
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'end', marginBottom: 16 }}>
         <div>
           <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 20, textTransform: 'uppercase', margin: 0 }}>
-            Caixa de Entrada
+            Noticias
           </h2>
           <div style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 5 }}>
-            {unseenCount} nao visualizada(s) · {pendingCount} pendente(s)
+            {tab === 'you' ? `${unseenCount} nao visualizada(s) · ${pendingCount} pendente(s)` : `${filteredProposals.length} movimentacao(oes)`}
           </div>
         </div>
         {message && (
@@ -111,17 +169,114 @@ export default function NotificationsInbox({ teamId, currentRound = 1, worldId =
         )}
       </div>
 
-      {loading ? (
+      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+        {[
+          ['you', 'Para voce'],
+          ['market', 'Mercado'],
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setTab(key)}
+            style={{
+              cursor: 'pointer',
+              fontFamily: 'var(--font-display)',
+              fontWeight: 800,
+              textTransform: 'uppercase',
+              letterSpacing: '0.1em',
+              fontSize: 12,
+              padding: '10px 18px',
+              borderRadius: 6,
+              border: '1px solid rgba(255,255,255,0.1)',
+              background: tab === key ? 'rgba(0,230,118,0.12)' : 'transparent',
+              color: tab === key ? '#00e676' : 'var(--text-muted)',
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'market' ? (
+        proposalsLoading ? (
+          <div style={{ color: 'var(--text-muted)' }}>Carregando mercado...</div>
+        ) : (
+          <div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+              {[
+                ['accepted', 'Aceitas'],
+                ['all', 'Todas'],
+              ].map(([key, label]) => (
+                <button
+                  key={key}
+                  onClick={() => setProposalFilter(key)}
+                  style={{
+                    cursor: 'pointer',
+                    fontFamily: 'var(--font-display)',
+                    fontWeight: 700,
+                    fontSize: 11,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.08em',
+                    padding: '7px 12px',
+                    borderRadius: 6,
+                    border: '1px solid rgba(255,255,255,0.1)',
+                    background: proposalFilter === key ? 'rgba(59,130,246,0.15)' : 'transparent',
+                    color: proposalFilter === key ? '#3b82f6' : 'var(--text-muted)',
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {proposalsByDay.length === 0 && (
+              <div style={{ color: 'var(--text-muted)', padding: 18 }}>Nenhuma movimentacao de mercado ainda.</div>
+            )}
+
+            {proposalsByDay.map(([day, items]) => (
+              <div key={day} style={{ marginBottom: 18 }}>
+                <div style={{ fontFamily: 'var(--font-display)', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 8 }}>
+                  Dia {day}
+                </div>
+                <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+                  {items.map(proposal => (
+                    <div
+                      key={proposal._id}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '1.4fr 1fr 1fr 1fr 0.8fr',
+                        gap: 10,
+                        padding: '12px 16px',
+                        borderBottom: '1px solid rgba(255,255,255,0.06)',
+                        alignItems: 'center',
+                        fontSize: 12,
+                      }}
+                    >
+                      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800 }}>{proposal.player_name}</div>
+                      <div style={{ color: 'var(--text-muted)' }}>{proposal.from_team_name}</div>
+                      <div style={{ color: 'var(--text-muted)' }}>{proposal.to_team_name}</div>
+                      <div>{proposal.offered_value ? money(proposal.offered_value) : '-'}</div>
+                      <div style={{ color: proposal.status === 'accepted' ? '#00e676' : proposal.status === 'refused' ? '#ef9a9a' : 'var(--text-muted)' }}>
+                        {PROPOSAL_STATUS_LABEL[proposal.status] || proposal.status}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      ) : loading ? (
         <div style={{ color: 'var(--text-muted)' }}>Carregando notificacoes...</div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(300px, 0.9fr) minmax(420px, 1.3fr)', gap: 14 }}>
           <section style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
-            {notifications.length === 0 && (
+            {sortedNotifications.length === 0 && (
               <div style={{ padding: 18, color: 'var(--text-muted)' }}>Nenhuma notificacao.</div>
             )}
-            {notifications.map(notification => {
+            {sortedNotifications.map(notification => {
               const active = selected?.id === notification.id
               const unseen = !seenIds.has(notification.id)
+              const actionNeeded = notification.type === 'transfer_offer' && notification.status === 'PENDING'
               return (
                 <button
                   key={notification.id}
@@ -158,6 +313,15 @@ export default function NotificationsInbox({ teamId, currentRound = 1, worldId =
                     <span style={{ fontFamily: 'var(--font-display)', fontWeight: unseen ? 900 : 800, fontSize: 13 }}>
                       {notification.title}
                     </span>
+                    {actionNeeded && (
+                      <span style={{
+                        fontFamily: 'var(--font-display)', fontSize: 9, fontWeight: 900,
+                        textTransform: 'uppercase', letterSpacing: '0.08em',
+                        color: '#001a0d', background: '#00e676', borderRadius: 4, padding: '3px 6px',
+                      }}>
+                        Acao necessaria
+                      </span>
+                    )}
                   </div>
                   <div style={{ marginTop: 6, color: 'var(--text-muted)', fontSize: 11, paddingLeft: unseen ? 10 : 0 }}>
                     {STATUS_LABEL[notification.status] || notification.status}

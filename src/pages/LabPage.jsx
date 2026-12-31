@@ -282,6 +282,101 @@ function deltaColumns(columns) {
   }))
 }
 
+function EuropeSeasonView({ europe }) {
+  const [country, setCountry] = useState('')
+
+  if (europe.error) {
+    return (
+      <div className="lab-career-list">
+        <h3 className="lab-subheading">Europa (5 ligas + Champions League)</h3>
+        <p>Não foi possível simular a Europa nesta temporada: {europe.error}</p>
+      </div>
+    )
+  }
+
+  const countries = Object.keys(europe.leagues || {})
+  const activeCountry = country || countries[0] || ''
+  const league = europe.leagues?.[activeCountry]
+  const cl = europe.champions_league
+
+  return (
+    <div className="lab-career-list">
+      <h3 className="lab-subheading">Europa (5 ligas + Champions League)</h3>
+
+      <div className="lab-career-list">
+        {countries.map(c => (
+          <div className="lab-career-row" key={c}>
+            <b>{c}: {europe.leagues[c].league_name}</b>
+            <span>Campeão: {europe.leagues[c].champion_team_name}</span>
+          </div>
+        ))}
+        <div className="lab-career-row">
+          <b>Champions League</b>
+          <span>Campeão: {cl?.champion_team_name} · top {cl?.slots_per_league} de cada liga</span>
+        </div>
+      </div>
+
+      <h3 className="lab-subheading">Transferências (mercado real do save)</h3>
+      <div className="lab-career-list">
+        {(europe.transfers || []).length ? europe.transfers.map((move, index) => (
+          <p key={`${move.player_id}-${index}`}>
+            {move.player_name} · {move.from_team_name} → {move.to_team_name} · {move.type} · {Number(move.value || 0).toLocaleString('pt-BR')}
+          </p>
+        )) : <p>Nenhuma transferência fechada nesta janela.</p>}
+      </div>
+
+      <h3 className="lab-subheading">Grupos da Champions League</h3>
+      <div className="lab-career-movements">
+        {Object.entries(cl?.groups || {}).map(([groupName, group]) => (
+          <div key={groupName}>
+            <h3 className="lab-subheading">{groupName}</h3>
+            {group.standings.map(row => (
+              <p key={row.team_id}>
+                {row.position}º {row.team_name} ({row.country}) · {row.points} pts · {row.wins}V {row.draws}E {row.losses}D · SG {row.goal_difference}
+              </p>
+            ))}
+          </div>
+        ))}
+      </div>
+
+      <h3 className="lab-subheading">Artilheiros da Champions League</h3>
+      <div className="lab-career-list">
+        {(cl?.top_scorers || []).slice(0, 10).map(row => (
+          <div className="lab-career-row" key={row.player_id}>
+            <b>{row.player_name}</b><span>{row.team_name} · {row.goals} gols</span>
+          </div>
+        ))}
+        {!cl?.top_scorers?.length && <p>Nenhum gol registrado.</p>}
+      </div>
+
+      <div className="lab-career-filters">
+        <label className="lab-field">
+          <span>Calendário por país</span>
+          <select value={activeCountry} onChange={event => setCountry(event.target.value)}>
+            {countries.map(c => <option value={c} key={c}>{c}</option>)}
+          </select>
+        </label>
+      </div>
+      {league && (
+        <div className="lab-career-list">
+          <h3 className="lab-subheading">{league.league_name} · artilheiros</h3>
+          {(league.top_scorers || []).slice(0, 5).map(row => (
+            <div className="lab-career-row" key={row.player_id}>
+              <b>{row.player_name}</b><span>{row.team_name} · {row.goals} gols</span>
+            </div>
+          ))}
+          <h3 className="lab-subheading">{league.league_name} · calendário</h3>
+          <div className="lab-career-calendar" style={{ maxHeight: 260, overflowY: 'auto' }}>
+            {league.calendar.map((match, index) => (
+              <p key={index}>Rodada {match.round}: {match.home_team_name} {match.home_score} x {match.away_score} {match.away_team_name}</p>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function CareerReport({ summary }) {
   const years = summary?.years || []
   const [yearFilter, setYearFilter] = useState('all')
@@ -360,6 +455,7 @@ function CareerReport({ summary }) {
               <b>{squad.team_name}</b><span>{squad.roster_size} jogadores · {squad.goalkeepers} goleiros</span>
             </div>)}
           </div>
+          {item.europe && <EuropeSeasonView europe={item.europe} />}
           {clubFilter && <button className="lab-career-open" onClick={() => setYearFilter(String(item.year))}>Ver {clubs.find(([id]) => id === clubFilter)?.[1]} em {item.year}</button>}
         </section>
       ))}
@@ -414,6 +510,7 @@ export default function LabPage({ navigate }) {
   const [playerDivisionFilter, setPlayerDivisionFilter] = useState('all')
   const [playerTeamFilter, setPlayerTeamFilter] = useState('all')
   const [starting, setStarting] = useState(false)
+  const [europeStarting, setEuropeStarting] = useState(false)
   const [careerStarting, setCareerStarting] = useState(false)
   const [activeTab, setActiveTab] = useState('simulation')
   const [cancelling, setCancelling] = useState(false)
@@ -507,6 +604,36 @@ export default function LabPage({ navigate }) {
       setError(requestError.response?.data?.detail || 'Não foi possível iniciar a simulação.')
     } finally {
       setStarting(false)
+    }
+  }
+
+  async function handleStartEurope() {
+    if (europeStarting) return
+    const seasonsValue = Number(seasons)
+    const seedValue = seed.trim() === '' ? null : Number(seed)
+    if (!Number.isInteger(seasonsValue) || seasonsValue < 1 || seasonsValue > 1000) {
+      setError('Informe de 1 a 1000 temporadas.')
+      return
+    }
+    if (seedValue !== null && !Number.isSafeInteger(seedValue)) {
+      setError('A seed precisa ser um número inteiro válido.')
+      return
+    }
+    setEuropeStarting(true)
+    setError('')
+    try {
+      const payload = { seasons: seasonsValue, label: label.trim() || null }
+      if (seedValue !== null) payload.seed = seedValue
+      const response = await labAPI.simulateEurope(payload)
+      const run = response.data
+      setSelectedRunId(run.id)
+      setRuns(current => [run, ...current.filter(item => item.id !== run.id)])
+      setLabel('')
+      await refreshRuns().catch(() => {})
+    } catch (requestError) {
+      setError(requestError.response?.data?.detail || 'Não foi possível iniciar a simulação da Europa.')
+    } finally {
+      setEuropeStarting(false)
     }
   }
 
@@ -639,6 +766,11 @@ export default function LabPage({ navigate }) {
               {starting ? 'Enfileirando…' : '▶ Simular campeonato'}
             </button>
           )}
+          {activeTab !== 'career' && (
+            <button className="lab-primary-button" disabled={europeStarting} onClick={handleStartEurope} style={{ marginLeft: 8 }}>
+              {europeStarting ? 'Enfileirando…' : '▶ Simular Europa (5 ligas + Champions)'}
+            </button>
+          )}
         </div>
         {error && <div className="lab-error">{error}</div>}
       </section>
@@ -699,7 +831,36 @@ export default function LabPage({ navigate }) {
             <section className="lab-panel lab-muted">Selecione uma execução do modo Carreira no histórico.</section>
           )}
 
-          {activeTab === 'simulation' && selectedRun?.mode !== 'career' && selectedSummary && (
+          {activeTab === 'simulation' && selectedRun?.mode === 'europe' && selectedSummary && (
+            <>
+              <section className="lab-division-grid">
+                {selectedSummary.leagues?.map(league => (
+                  <article className="lab-panel lab-division-card" key={league.country}>
+                    <div className="lab-eyebrow">{league.country.toUpperCase()}</div>
+                    <h2>{league.league_name}</h2>
+                    <div className="lab-champions">
+                      <span className="lab-eyebrow">TÍTULOS</span>
+                      {league.teams?.filter(team => team.titles > 0).map(team => (
+                        <span className="lab-champion-chip" key={team.team_id}>{team.team_name} <b>{team.title_percent.toFixed(1)}%</b></span>
+                      ))}
+                    </div>
+                  </article>
+                ))}
+                <article className="lab-panel lab-division-card">
+                  <div className="lab-eyebrow">TOP {selectedSummary.champions_league?.slots_per_league} DE CADA LIGA</div>
+                  <h2>Champions League</h2>
+                  <div className="lab-champions">
+                    <span className="lab-eyebrow">TÍTULOS</span>
+                    {selectedSummary.champions_league?.champions?.map(team => (
+                      <span className="lab-champion-chip" key={team.team_id}>{team.team_name} ({team.country}) <b>{team.title_percent.toFixed(1)}%</b></span>
+                    ))}
+                  </div>
+                </article>
+              </section>
+            </>
+          )}
+
+          {activeTab === 'simulation' && selectedRun?.mode !== 'career' && selectedRun?.mode !== 'europe' && selectedSummary && (
             <>
               <section className="lab-division-grid">
                 {selectedSummary.divisions?.map(division => (

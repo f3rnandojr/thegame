@@ -16,6 +16,7 @@ from models.transfer_proposal import TransferProposal
 from models.youth_academy import YouthAcademy
 from routes.league_route import simulate_league_round_matches
 from routes.season_route import SeasonTransitionRequest, final_table, transition_season
+from services.europe_lab_service import EUROPE_COUNTRIES, resolve_source_world_id, simulate_europe_season
 from services.manager_service import fill_coach_vacancies
 from services.transfer_service import TransferService
 from services.world_service import create_world_from_baseline
@@ -102,6 +103,7 @@ async def run_career(run_id: str, cancel_event: asyncio.Event | None = None) -> 
     await run.replace()
 
     try:
+        europe_source_world_id = await resolve_source_world_id()
         save, _ = await create_world_from_baseline()
         world_id = save.world_id
         annual_reports = []
@@ -194,6 +196,37 @@ async def run_career(run_id: str, cancel_event: asyncio.Event | None = None) -> 
                     })
                     positions.update({row.team_id: index + 1 for index, row in enumerate(table)})
 
+            europe_report = None
+            try:
+                run.progress = {**run.progress, "current_division": "Europa"}
+                await run.replace()
+                from models.game_state import GameState as _GameState
+                europe_state = await _GameState.find_one(_GameState.world_id == europe_source_world_id)
+                europe_day_box = {"day": europe_state.current_day if europe_state else 1}
+                europe_moves: list[dict] = []
+
+                async def europe_market_tick(country: str, round_number: int) -> None:
+                    europe_day_box["day"] += 7
+                    day = europe_day_box["day"]
+                    await TransferService.generate_cpu_market_activity(
+                        day, world_id=europe_source_world_id, country=country,
+                    )
+                    resolved = await TransferService.resolve_pending_proposals(
+                        day + 7, world_id=europe_source_world_id,
+                    )
+                    europe_teams_now = await _team_index(europe_source_world_id)
+                    europe_moves.extend(await _record_market_moves(resolved, europe_teams_now))
+                    run.progress = {**run.progress, "current_division": "Europa", "current_round": round_number}
+                    await run.replace()
+
+                europe_report = await simulate_europe_season(
+                    europe_source_world_id, int(run.seed) + year_index, season,
+                    market_cb=europe_market_tick,
+                )
+                europe_report["transfers"] = europe_moves
+            except Exception as europe_error:
+                europe_report = {"error": str(europe_error)[:500]}
+
             league_by_division = {league.division: league for league in leagues}
             players_before_rollover = {
                 str(player.id): player
@@ -212,7 +245,8 @@ async def run_career(run_id: str, cancel_event: asyncio.Event | None = None) -> 
                     "player_id": player.get("player_id"), "player_name": player.get("name"),
                     "from_team_id": player.get("from_team_id"),
                     "from_team_name": source.name if source else None,
-                    "to_team_id": None, "to_team_name": "Agente livre", "type": "contract_expired", "value": 0,
+                    "to_team_id": None, "to_team_name": "Agente livre", "type": "contract_expired",
+                    "value": 0, "market_value": player.get("market_value", 0),
                 })
             for player in transition_a.get("returned_loans", []):
                 previous = players_before_rollover.get(str(player.get("player_id")))
@@ -243,6 +277,27 @@ async def run_career(run_id: str, cancel_event: asyncio.Event | None = None) -> 
                     "from_team_id": moved.get("from_team_id"), "from_team_name": source.name if source else "Clube",
                     "to_team_id": None, "to_team_name": "Mercado da Série B", "type": "seeking_serie_b", "value": 0,
                     "reason": moved.get("reason"),
+                })
+            for listed in retirements.get("listed_for_transfer", []):
+                source = teams.get(str(listed.get("team_id")))
+                year_moves.append({
+                    "player_id": listed.get("player_id"), "player_name": listed.get("player_name"),
+                    "from_team_id": listed.get("team_id"), "from_team_name": source.name if source else "Clube",
+                    "to_team_id": listed.get("team_id"), "to_team_name": source.name if source else "Clube",
+                    "type": "listed_for_transfer", "value": 0, "market_value": listed.get("market_value", 0),
+                    "reason": listed.get("reason"),
+                })
+            contract_decisions = transition_a.get("contract_decisions", {})
+            for released in contract_decisions.get("released", []):
+                if not released.get("listed_for_transfer"):
+                    continue
+                source = teams.get(str(released.get("team_id")))
+                year_moves.append({
+                    "player_id": released.get("player_id"), "player_name": released.get("player_name"),
+                    "from_team_id": released.get("team_id"), "from_team_name": source.name if source else "Clube",
+                    "to_team_id": released.get("team_id"), "to_team_name": source.name if source else "Clube",
+                    "type": "listed_for_transfer", "value": 0, "market_value": released.get("market_value", 0),
+                    "reason": released.get("reason"),
                 })
 
             promoted = []
@@ -303,6 +358,7 @@ async def run_career(run_id: str, cancel_event: asyncio.Event | None = None) -> 
             annual_reports.append({
                 "year": year,
                 "champions": champions,
+                "europe": europe_report,
                 "promoted": promoted,
                 "relegated": relegated,
                 "player_movements": year_moves,

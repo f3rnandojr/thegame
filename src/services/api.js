@@ -18,6 +18,18 @@ export const teamsAPI = {
   getPlayers: (id, context = {}) => api.get(`/teams/${normalizeId(id)}/players`, { params: context }),
   createFull: (data) => api.post('/teams/create-full', data),
   update: (id, data, worldId) => api.put(`/teams/${normalizeId(id)}`, data, { params: { world_id: worldId || 'legacy' } }),
+  remove: (id, worldId) => api.delete(`/teams/${normalizeId(id)}`, { params: { world_id: worldId || 'legacy' } }),
+}
+
+export const clubImportAPI = {
+  countries: () => api.get('/club-import/countries'),
+  clubs: (country, worldId) => api.get('/club-import/clubs', { params: { country, world_id: worldId || 'legacy' } }),
+  importClubs: (worldId, externalIds) => api.post('/club-import/clubs', { world_id: worldId || 'legacy', external_ids: externalIds }),
+}
+
+export const coachAPI = {
+  list: (worldId, available) => api.get('/coaches/', { params: { world_id: worldId || 'legacy', ...(available !== undefined ? { available } : {}) } }),
+  create: (data, worldId) => api.post('/coaches/', data, { params: { world_id: worldId || 'legacy' } }),
 }
 
 export const playersAPI = {
@@ -104,10 +116,12 @@ export const transferAPI = {
   history: (params = {}) => api.get('/transfers/history', { params }),
   setListedForLoan: (playerId, listed, worldId) =>
     api.post(`/transfers/players/${normalizeId(playerId)}/listed-for-loan`, { listed, world_id: worldId || 'legacy' }),
+  listProposals: (worldId, limit) => api.get('/transfers/proposals', { params: { world_id: worldId || 'legacy', limit: limit || 50 } }),
 }
 
 export const gameAPI = {
-  newGame: () => api.post('/game/new-game'),
+  newGame: (payload) => api.post('/game/new-game', payload || {}),
+  newGameOptions: () => api.get('/game/new-game/options'),
   getState: (worldId) => api.get('/game/state', { params: worldId ? { world_id: worldId } : {} }),
   advanceDay: (worldId) => api.post('/game/advance-day', null, { params: worldId ? { world_id: worldId } : {} }),
 }
@@ -133,6 +147,7 @@ export const trainingAPI = {
 
 export const labAPI = {
   simulate: (data) => api.post('/lab/simulate', data),
+  simulateEurope: (data) => api.post('/lab/simulate-europe', data),
   career: (data) => api.post('/lab/career', data),
   listRuns: () => api.get('/lab/runs'),
   getRun: (id) => api.get(`/lab/runs/${normalizeId(id)}`),

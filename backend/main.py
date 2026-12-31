@@ -18,6 +18,7 @@ from routes.training_route  import router as training_router
 from routes.season_route          import router as season_router
 from routes.youth_academy_route   import router as youth_academy_router
 from routes.lab_route import router as lab_router
+from routes.club_import_route import router as club_import_router
 
 app = FastAPI(title="FM Engine API", version="0.1.0")
 
@@ -56,3 +57,4 @@ app.include_router(training_router, prefix="/training", tags=["training"])
 app.include_router(season_router, prefix="/season", tags=["season"])
 app.include_router(youth_academy_router)
 app.include_router(lab_router)
+app.include_router(club_import_router)

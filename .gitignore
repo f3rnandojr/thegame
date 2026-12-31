@@ -22,3 +22,7 @@ tmp_*
 # OS
 .DS_Store
 Thumbs.db
+
+# Datasets / scratch dumps (too large / not source)
+Date-teams/
+backend/teams_dump.json

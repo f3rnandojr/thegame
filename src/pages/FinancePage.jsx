@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+﻿import { useEffect, useMemo, useState } from 'react'
 import { financeAPI, userTeamAPI } from '../services/api'
 
 const SPONSOR_SLOTS = [
@@ -207,7 +207,7 @@ export default function FinancePage({ navigate, embedded = false, leagueId = nul
                 {stadium && (
                   <button onClick={savePrices} disabled={saving} style={{
                     ...btnBase, padding: '10px 18px', borderRadius: 6,
-                    background: saving ? '#555' : 'var(--accent)', color: '#001a0d',
+                    background: saving ? '#555' : 'var(--accent)', color: '#ffffff',
                   }}>
                     {saving ? 'Salvando...' : 'Salvar Preços'}
                   </button>

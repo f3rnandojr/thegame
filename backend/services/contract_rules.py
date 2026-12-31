@@ -33,6 +33,7 @@ PLAYER_AGE_INCREMENT_PER_SEASON = 1
 RETIRE_SERIE_B_INJURY_CHANCE = 0.75
 RETIRE_NO_OFFER_CHANCE = 0.35
 CONTRACT_NOTICE_DAYS = 180
+MIN_SALE_VALUE = 500_000
 FREE_AGENT_LOW_MINUTES_THRESHOLD = 0.40
 FREE_AGENT_MINUTES_WEIGHT = 0.35
 FREE_AGENT_LOW_MINUTES_WEIGHT = 0.55
@@ -418,7 +419,14 @@ async def evaluate_expiring_contracts(world_id: str, next_season: str, user_team
                 decisions["renewed"].append({"team_id": team_id, "player_id": str(player.id), "player_name": player.name, "reason": reason, "salary": offered_salary})
                 continue
 
-            decisions["released"].append({"team_id": team_id, "player_id": str(player.id), "player_name": player.name, "reason": reason})
+            listed = float(player.market_value or 0) >= MIN_SALE_VALUE
+            if listed:
+                player.listed_for_transfer = True
+                await player.replace()
+            decisions["released"].append({
+                "team_id": team_id, "player_id": str(player.id), "player_name": player.name,
+                "reason": reason, "listed_for_transfer": listed, "market_value": player.market_value,
+            })
 
     return decisions
 
@@ -428,6 +436,7 @@ async def apply_season_retirement_rules(
     season: int,
     next_season: str,
     divisions_by_team: dict[str, int | None],
+    user_team_id: str | None = None,
 ) -> dict:
     players = [
         player for player in await Player.find(Player.world_id == world_id).to_list()
@@ -471,23 +480,14 @@ async def apply_season_retirement_rules(
             if random.random() < RETIRE_SERIE_B_INJURY_CHANCE:
                 reason = "36+ na Série B, baixa minutagem e 2+ lesões"
         elif age >= CONTRACT_OLD_AGE_THRESHOLD and int(division or 0) == 1 and low_minutes:
-            if team_id:
-                team = await get_in_world(Team, team_id, world_id)
-                if team:
-                    team.starter_ids = [pid for pid in (team.starter_ids or []) if pid != str(player.id)]
-                    team.bench_ids = [pid for pid in (team.bench_ids or []) if pid != str(player.id)]
-                    await team.replace()
-                player.team_id = None
-                player.status = PlayerStatus.LIVRE
-                player.market_status = "seeking_serie_b"
+            if team_id and team_id != user_team_id and not player.listed_for_transfer:
                 player.listed_for_transfer = True
-                player.listed_for_loan = False
                 await player.replace()
-                result["seeking_serie_b"].append({
+                result.setdefault("listed_for_transfer", []).append({
                     "player_id": str(player.id), "player_name": player.name,
-                    "from_team_id": team_id, "reason": "36+ na Série A com baixa minutagem; busca clube da Série B",
+                    "team_id": team_id, "market_value": player.market_value,
+                    "reason": "36+ na Série A com baixa minutagem; listado para transferência (segue no elenco)",
                 })
-                result["vacated_team_ids"].append(team_id)
 
         contract_expiring = bool(player.contract_end and player.contract_end < datetime(int(str(next_season)[:4]), 1, 1))
         available_without_offer = player.team_id is None or contract_expiring

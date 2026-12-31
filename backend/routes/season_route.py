@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from datetime import datetime
 
+from models.coach import Coach
 from models.league import League
 from models.game_state import GameState
 from models.player import Player, PlayerStatus
@@ -13,7 +14,10 @@ from services.league_service import create_league_with_calendar, league_is_compl
 from services.tv_prize_service import award_final_prize_money
 from services.world_scope import get_in_world
 from services.manager_service import adjust_manager_reputation, apply_end_season_coach_rules, season_goal
-from services.coach_rules import TITLE_REPUTATION_BONUS, PROMOTION_REPUTATION_BONUS, RELEGATION_REPUTATION_PENALTY
+from services.coach_rules import (
+    TITLE_REPUTATION_BONUS, PROMOTION_REPUTATION_BONUS, RELEGATION_REPUTATION_PENALTY,
+    GOAL_EXCEEDED_REPUTATION_BONUS, GOAL_MISSED_REPUTATION_PENALTY,
+)
 from services.contract_rules import (
     evaluate_expiring_contracts,
     ensure_minimum_squads,
@@ -151,7 +155,7 @@ async def apply_roster_contract_rollover(next_season: str, world_id: str):
 
         if player.contract_end and player.contract_end < season_start:
             await remove_player_from_team_roster(player_id, player.team_id, world_id)
-            released_players.append({"player_id": player_id, "name": player.name, "from_team_id": player.team_id})
+            released_players.append({"player_id": player_id, "name": player.name, "from_team_id": player.team_id, "market_value": player.market_value})
             player.team_id = None
             player.owner_team_id = None
             player.loan_end = None
@@ -295,6 +299,10 @@ async def transition_season(req: SeasonTransitionRequest):
     first_division_transition = not state or int(state.current_season) == source_season_year
     if first_division_transition and user_team:
         await notify_user_expiring_contracts(req.world_id, datetime(source_season_year, 12, 31))
+    if first_division_transition:
+        for coach in await Coach.find(Coach.world_id == req.world_id, Coach.available == True).to_list():  # noqa: E712
+            coach.unemployed_seasons = int(getattr(coach, "unemployed_seasons", 0) or 0) + 1
+            await coach.replace()
     contract_decisions = await evaluate_expiring_contracts(
         req.world_id,
         next_season,
@@ -306,12 +314,14 @@ async def transition_season(req: SeasonTransitionRequest):
             source_season_year,
             next_season,
             divisions_by_team,
+            user_team_id=str(user_team.team_id) if user_team else None,
         )
 
     position_by_team = {row.team_id: index + 1 for index, row in enumerate(table)}
     title_team_id = str(table[0].team_id) if table else None
     morale_changes = []
     affected_team_ids = set(league.teams)
+    goal_outcome_by_team: dict[str, bool | None] = {}
     for team_id in affected_team_ids:
         team = await get_in_world(Team, team_id, req.world_id)
         if not team:
@@ -326,6 +336,12 @@ async def transition_season(req: SeasonTransitionRequest):
             or (goal == "mid_table" and place is not None and 5 <= place <= 12)
             or (goal == "avoid_relegation" and not was_relegated)
         )
+        size = len(table) or len(affected_team_ids)
+        well_below = (
+            was_relegated
+            or (goal in ("title", "promotion", "mid_table") and place is not None and size and place > size * 0.75)
+        )
+        goal_outcome_by_team[str(team_id)] = True if goal_met else (False if well_below else None)
         morale_changes.append(await apply_player_morale_outcome(
             req.world_id,
             str(team_id),
@@ -342,12 +358,20 @@ async def transition_season(req: SeasonTransitionRequest):
         reputation_events.append((team_id, PROMOTION_REPUTATION_BONUS, "promotion"))
     for row in relegated_rows:
         reputation_events.append((row.team_id, RELEGATION_REPUTATION_PENALTY, "relegation"))
+    already_covered = {str(team_id) for team_id, _, _ in reputation_events}
+    for team_id, outcome in goal_outcome_by_team.items():
+        if team_id in already_covered or outcome is None:
+            continue
+        delta = GOAL_EXCEEDED_REPUTATION_BONUS if outcome else GOAL_MISSED_REPUTATION_PENALTY
+        reason = "season_goal_exceeded" if outcome else "season_goal_missed"
+        reputation_events.append((team_id, delta, reason))
     for team_id, delta, reason in reputation_events:
         team = await get_in_world(Team, team_id, req.world_id)
         if team:
             team.season_goal = season_goal(team.division, team.prestige)
             await team.replace()
-            await adjust_manager_reputation(req.world_id, team_id, delta, reason, next_season)
+            competition = league_display_name(league.country, league.division, league.season) if reason == "league_title" else None
+            await adjust_manager_reputation(req.world_id, team_id, delta, reason, next_season, competition)
 
     next_league = await create_league_with_calendar(
         name=league_display_name(league.country, league.division, next_season),

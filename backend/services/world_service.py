@@ -7,6 +7,7 @@ from copy import deepcopy
 from datetime import datetime
 
 from bson import ObjectId
+from beanie.operators import In
 
 from models.coach import Coach
 from models.game_save import GameSave
@@ -21,15 +22,200 @@ from services.contract_rules import auto_renew_club_sponsorships
 from services.league_service import create_league_with_calendar
 
 
+MIN_TEAMS_PER_DIVISION = 2
+
+
 def _new_ids(documents: list[dict]) -> dict[str, ObjectId]:
     return {str(doc["_id"]): ObjectId() for doc in documents if doc.get("_id") is not None}
 
 
-async def create_world_from_baseline() -> tuple[GameSave, list[League]]:
-    """Clone immutable snapshot data and create this world's initial leagues."""
+async def resolve_new_game_source_world_id() -> str:
+    """Save usado como fonte de países/clubes para "Novo Jogo". Diferente de
+    resolve_source_world_id (que pega o save mais recente, usado pelo
+    Laboratório): aqui escolhemos o save com mais países/divisões cobertos,
+    para não quebrar quando o save mais recente do jogador foi criado já
+    filtrado por país (ex.: só Inglaterra) e não tem mais todos os países."""
+    saves = await GameSave.find(GameSave.save_name != "Novo Save").to_list()
+    if not saves:
+        save = await GameSave.find_all().sort("-updated_at").first_or_none()
+        return save.world_id if save else "legacy"
+
+    best_world_id = saves[0].world_id
+    best_group_count = -1
+    for save in saves:
+        grouped = await _live_leagues_by_group(save.world_id)
+        group_count = sum(1 for league in grouped.values() if len(league.teams) >= MIN_TEAMS_PER_DIVISION)
+        if group_count > best_group_count:
+            best_group_count = group_count
+            best_world_id = save.world_id
+    return best_world_id
+
+
+async def _live_leagues_by_group(source_world_id: str) -> dict[tuple[str, int], League]:
+    """The one real league per (country, division) in a world — same tie-break
+    `load_europe_leagues` uses (largest league wins), so this matches what the
+    Lab's Europe simulation and `create_europe_leagues.py` actually curated."""
+    leagues = await League.find(League.world_id == source_world_id).to_list()
+    grouped: dict[tuple[str, int], League] = {}
+    for league in leagues:
+        key = (league.country or "Brasil", int(league.division or 1))
+        current = grouped.get(key)
+        if current is None or len(league.teams) > len(current.teams):
+            grouped[key] = league
+    return grouped
+
+
+async def describe_live_countries(source_world_id: str) -> dict:
+    """Preview of which (country, division) leagues already exist in a live world
+    (e.g. the player's own save) and have enough clubs to be offered in Novo Jogo."""
+    grouped = await _live_leagues_by_group(source_world_id)
+    by_country: dict[str, dict] = {}
+    excluded: list[dict] = []
+    for (country, division), league in sorted(grouped.items()):
+        count = len(league.teams)
+        eligible = count >= MIN_TEAMS_PER_DIVISION
+        entry = by_country.setdefault(country, {"country": country, "divisions": [], "eligible": False})
+        entry["divisions"].append({"division": division, "team_count": count, "eligible": eligible})
+        if eligible:
+            entry["eligible"] = True
+        else:
+            excluded.append({
+                "country": country, "division": division, "team_count": count,
+                "reason": f"apenas {count} clube(s); minimo de {MIN_TEAMS_PER_DIVISION} para formar campeonato",
+            })
+    countries = sorted(by_country.values(), key=lambda item: item["country"])
+    for item in countries:
+        item["divisions"].sort(key=lambda d: d["division"])
+    return {"countries": countries, "excluded": excluded}
+
+
+async def live_country_clubs(source_world_id: str) -> dict[str, list[dict]]:
+    """Clubs per country, limited to the curated leagues (same clubs the Lab
+    uses), with the fields the Novo Jogo club picker needs."""
+    grouped = await _live_leagues_by_group(source_world_id)
+    team_ids_by_country: dict[str, set[str]] = defaultdict(set)
+    division_by_team: dict[str, int] = {}
+    for (country, division), league in grouped.items():
+        if len(league.teams) < MIN_TEAMS_PER_DIVISION:
+            continue
+        team_ids_by_country[country].update(league.teams)
+        for team_id in league.teams:
+            division_by_team[team_id] = division
+
+    clubs_by_country: dict[str, list[dict]] = {}
+    for country, team_ids in team_ids_by_country.items():
+        teams = await Team.find(Team.world_id == source_world_id, In(Team.id, [ObjectId(tid) for tid in team_ids])).to_list()
+        clubs = []
+        for team in teams:
+            player_count = await Player.find(Player.world_id == source_world_id, Player.team_id == str(team.id)).count()
+            clubs.append({
+                "name": team.name,
+                "division": division_by_team.get(str(team.id), team.division),
+                "prestige": int(team.prestige or 50),
+                "logo_url": team.logo_url,
+                "player_count": player_count,
+            })
+        clubs.sort(key=lambda c: (-c["prestige"], c["name"]))
+        clubs_by_country[country] = clubs
+    return clubs_by_country
+
+
+def describe_baseline_countries() -> dict:
+    """Read-only preview of which (country, division) groups in the baseline snapshot
+    have enough clubs to form a championship, and which are left out and why."""
     snapshot = load_snapshot(latest_snapshot())
+    teams = snapshot["teams"]
+    grouped: dict[tuple[str, int], int] = defaultdict(int)
+    for team in teams:
+        division = team.get("division")
+        country = team.get("country") or "Brasil"
+        if division is not None:
+            grouped[(country, int(division))] += 1
+
+    by_country: dict[str, dict] = {}
+    excluded: list[dict] = []
+    for (country, division), count in sorted(grouped.items()):
+        entry = by_country.setdefault(country, {"country": country, "divisions": [], "eligible": False})
+        eligible = count >= MIN_TEAMS_PER_DIVISION
+        entry["divisions"].append({"division": division, "team_count": count, "eligible": eligible})
+        if eligible:
+            entry["eligible"] = True
+        else:
+            excluded.append({
+                "country": country, "division": division, "team_count": count,
+                "reason": f"apenas {count} clube(s); minimo de {MIN_TEAMS_PER_DIVISION} para formar campeonato",
+            })
+
+    countries = sorted(by_country.values(), key=lambda item: item["country"])
+    for item in countries:
+        item["divisions"].sort(key=lambda d: d["division"])
+    return {"countries": countries, "excluded": excluded}
+
+
+async def _load_live_snapshot(source_world_id: str) -> dict[str, list[dict]]:
+    """Same shape as a baseline snapshot, pulled live from a world's own collections."""
+    teams = await Team.get_pymongo_collection().find({"world_id": source_world_id}).to_list(length=None)
+    players = await Player.get_pymongo_collection().find({"world_id": source_world_id}).to_list(length=None)
+    coaches = await Coach.get_pymongo_collection().find({"world_id": source_world_id}).to_list(length=None)
+    stadiums = await Stadium.get_pymongo_collection().find({"world_id": source_world_id}).to_list(length=None)
+    return {"teams": teams, "players": players, "coaches": coaches, "stadiums": stadiums}
+
+
+async def create_world_from_live_source(source_world_id: str, countries: list[str] | None = None) -> tuple[GameSave, list[League]]:
+    """Clone clubs/players/coaches from an existing world (e.g. the player's own save),
+    limited to the curated leagues the Lab already uses for each country/division.
+
+    When `countries` is given, only those countries' leagues are cloned (every
+    division of each), plus every free/available coach regardless of country.
+    """
+    grouped = await _live_leagues_by_group(source_world_id)
+    wanted = set(countries) if countries else None
+    allowed_team_ids: set[str] = set()
+    for (country, _division), league in grouped.items():
+        if len(league.teams) < MIN_TEAMS_PER_DIVISION:
+            continue
+        if wanted is not None and country not in wanted:
+            continue
+        allowed_team_ids.update(str(tid) for tid in league.teams)
+    snapshot = await _load_live_snapshot(source_world_id)
+    return await _clone_world(snapshot, allowed_team_ids)
+
+
+async def create_world_from_baseline(countries: list[str] | None = None) -> tuple[GameSave, list[League]]:
+    """Clone immutable snapshot data and create this world's initial leagues.
+
+    When `countries` is given, only clubs/players/coaches from those countries are cloned
+    (plus every free/available coach, regardless of country). All divisions of each
+    selected country are included.
+    """
+    snapshot = load_snapshot(latest_snapshot())
+    allowed_team_ids = None
+    if countries:
+        wanted = set(countries)
+        allowed_team_ids = {
+            str(team["_id"]) for team in snapshot["teams"] if (team.get("country") or "Brasil") in wanted
+        }
+    return await _clone_world(snapshot, allowed_team_ids)
+
+
+async def _clone_world(snapshot: dict, allowed_team_ids: set[str] | None = None) -> tuple[GameSave, list[League]]:
     teams, players, coaches = (deepcopy(snapshot[name]) for name in ("teams", "players", "coaches"))
     stadiums = deepcopy(snapshot.get("stadiums", []))
+
+    if allowed_team_ids is not None:
+        teams = [team for team in teams if str(team.get("_id")) in allowed_team_ids]
+        kept_team_ids = {str(team["_id"]) for team in teams}
+        players = [
+            player for player in players
+            if str(player.get("team_id")) in kept_team_ids or str(player.get("owner_team_id")) in kept_team_ids
+        ]
+        kept_stadium_ids = {str(team["stadium_id"]) for team in teams if team.get("stadium_id")}
+        stadiums = [stadium for stadium in stadiums if str(stadium.get("_id")) in kept_stadium_ids]
+        kept_coach_ids = {str(team["coach_id"]) for team in teams if team.get("coach_id")}
+        coaches = [
+            coach for coach in coaches
+            if str(coach["_id"]) in kept_coach_ids or coach.get("available")
+        ]
 
     team_ids = _new_ids(teams)
     player_ids = _new_ids(players)
@@ -47,8 +233,17 @@ async def create_world_from_baseline() -> tuple[GameSave, list[League]]:
     save.world_id = world_id
     await save.replace()
 
+    grouped: dict[tuple[str, int], list[str]] = defaultdict(list)
+    cloned_team_names = {}
     for team in teams:
         old_id = str(team["_id"])
+        new_id = str(team_ids[old_id])
+        division = team.get("division")
+        country = team.get("country") or "Brasil"
+        if division is not None:
+            grouped[(country, int(division))].append(new_id)
+        cloned_team_names[new_id] = team.get("name", "Time")
+
         team["_id"] = team_ids[old_id]
         team["world_id"] = world_id
         if team.get("coach_id"):
@@ -105,20 +300,9 @@ async def create_world_from_baseline() -> tuple[GameSave, list[League]]:
     except Exception:
         raise
 
-    grouped: dict[tuple[str, int], list[str]] = defaultdict(list)
-    cloned_team_names = {}
-    for source in snapshot["teams"]:
-        old_id = str(source["_id"])
-        new_id = str(team_ids[old_id])
-        division = source.get("division")
-        country = source.get("country") or "Brasil"
-        if division is not None:
-            grouped[(country, int(division))].append(new_id)
-        cloned_team_names[new_id] = source.get("name", "Time")
-
     leagues = []
     for (country, division), ids in sorted(grouped.items()):
-        if len(ids) < 2:
+        if len(ids) < MIN_TEAMS_PER_DIVISION:
             continue
         series = "A" if division == 1 else "B" if division == 2 else str(division)
         name = f"Campeonato Brasileiro Serie {series} 2026" if country == "Brasil" else f"{country} Divisao {division} 2026"

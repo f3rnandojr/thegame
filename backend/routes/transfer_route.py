@@ -33,6 +33,42 @@ class ListedForLoanRequest(BaseModel):
     listed: bool
 
 
+@router.get("/proposals")
+async def list_proposals(world_id: str = "legacy", limit: int = 50):
+    proposals = await TransferProposal.find(TransferProposal.world_id == world_id).sort([("created_at_day", -1), ("updated_at", -1)]).limit(min(limit, 50)).to_list()
+    player_ids = {p.player_id for p in proposals if p.player_id}
+    team_ids = {p.from_team_id for p in proposals if p.from_team_id} | {p.to_team_id for p in proposals if p.to_team_id}
+    from bson import ObjectId
+    player_oids = [ObjectId(pid) for pid in player_ids if ObjectId.is_valid(pid)]
+    team_oids = [ObjectId(tid) for tid in team_ids if ObjectId.is_valid(tid)]
+    players = {str(p.id): p for p in await Player.find({"_id": {"$in": player_oids}, "world_id": world_id}).to_list()} if player_oids else {}
+    teams = {str(t.id): t for t in await Team.find({"_id": {"$in": team_oids}, "world_id": world_id}).to_list()} if team_oids else {}
+
+    def team_name(team_id):
+        team = teams.get(team_id) if team_id else None
+        return team.name if team else ("Agente livre" if not team_id else "Clube")
+
+    result = []
+    for proposal in proposals:
+        player = players.get(proposal.player_id)
+        result.append({
+            "_id": str(proposal.id),
+            "player_id": proposal.player_id,
+            "player_name": player.name if player else "Jogador",
+            "from_team_id": proposal.from_team_id,
+            "from_team_name": team_name(proposal.from_team_id),
+            "to_team_id": proposal.to_team_id,
+            "to_team_name": team_name(proposal.to_team_id),
+            "offer_type": proposal.offer_type,
+            "status": proposal.status,
+            "offered_value": (proposal.offer_details or {}).get("offered_value", 0),
+            "offered_salary": (proposal.offer_details or {}).get("offered_salary", 0),
+            "created_at_day": proposal.created_at_day,
+            "resolves_at_day": proposal.resolves_at_day,
+        })
+    return result
+
+
 @router.post("/players/{player_id}/listed-for-loan")
 async def set_listed_for_loan(player_id: str, req: ListedForLoanRequest):
     player = await get_in_world(Player, player_id, req.world_id)

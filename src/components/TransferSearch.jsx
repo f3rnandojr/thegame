@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useState } from 'react'
 import { teamsAPI, transferAPI } from '../services/api'
 import FlagBadge from './FlagBadge'
 
@@ -309,9 +309,9 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
             style={{
               ...btnBase,
               padding: '10px 16px',
-              background: viewMode === mode ? '#00e676' : 'transparent',
-              color: viewMode === mode ? '#001a0d' : 'var(--text-muted)',
-              borderColor: viewMode === mode ? '#00e676' : 'rgba(255,255,255,0.12)',
+              background: viewMode === mode ? '#3b82f6' : 'transparent',
+              color: viewMode === mode ? '#ffffff' : 'var(--text-muted)',
+              borderColor: viewMode === mode ? '#3b82f6' : 'rgba(255,255,255,0.12)',
             }}
           >
             {label}
@@ -346,12 +346,12 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
               <input
                 type="range" min={0} max={99} value={overallMin}
                 onChange={e => setOverallMin(Math.min(Number(e.target.value), overallMax))}
-                style={{ flex: 1, accentColor: '#00e676', cursor: 'pointer' }}
+                style={{ flex: 1, accentColor: '#3b82f6', cursor: 'pointer' }}
               />
               <input
                 type="range" min={0} max={99} value={overallMax}
                 onChange={e => setOverallMax(Math.max(Number(e.target.value), overallMin))}
-                style={{ flex: 1, accentColor: '#00e676', cursor: 'pointer' }}
+                style={{ flex: 1, accentColor: '#3b82f6', cursor: 'pointer' }}
               />
             </div>
           </div>
@@ -378,7 +378,7 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
           <button
             type="submit"
             disabled={loading}
-            style={{ ...btnBase, padding: '10px 22px', background: '#00e676', color: '#001a0d', border: 'none', opacity: loading ? 0.7 : 1 }}
+            style={{ ...btnBase, padding: '10px 22px', background: '#3b82f6', color: '#ffffff', border: 'none', opacity: loading ? 0.7 : 1 }}
           >
             {loading ? 'Buscando...' : 'Buscar'}
           </button>
@@ -427,7 +427,7 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
                     style={{
                       borderBottom: '1px solid rgba(255,255,255,0.04)',
                       cursor: 'pointer',
-                      background: selectedPlayer?.id === p.id ? 'rgba(0,230,118,0.07)' : 'transparent',
+                      background: selectedPlayer?.id === p.id ? 'rgba(59,130,246,0.07)' : 'transparent',
                       transition: 'background 0.12s',
                     }}
                     onMouseEnter={e => { if (selectedPlayer?.id !== p.id) e.currentTarget.style.background = 'rgba(255,255,255,0.03)' }}
@@ -440,7 +440,7 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
                       </div>
                     </td>
                     <td style={{ padding: '11px 16px', color: 'var(--text-muted)', fontFamily: 'var(--font-display)' }}>{p.position}</td>
-                    <td style={{ padding: '11px 16px', color: '#00e676', fontFamily: 'var(--font-display)', fontWeight: 800 }}>{p.overall}</td>
+                    <td style={{ padding: '11px 16px', color: '#3b82f6', fontFamily: 'var(--font-display)', fontWeight: 800 }}>{p.overall}</td>
                     <td style={{ padding: '11px 16px', color: 'var(--text-muted)' }}>{p.team_name || 'Livre'}</td>
                     <td style={{ padding: '11px 16px', color: statusColor(p.status), fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 11 }}>{statusLabel(p.status)}</td>
                   </tr>
@@ -499,12 +499,12 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
 
             <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
               {isFreeAgent(selectedPlayer) ? (
-                <button onClick={() => openProposal('free_agent')} style={{ ...btnBase, padding: '10px', background: '#00e676', color: '#001a0d', border: 'none', width: '100%' }}>
+                <button onClick={() => openProposal('free_agent')} style={{ ...btnBase, padding: '10px', background: '#3b82f6', color: '#ffffff', border: 'none', width: '100%' }}>
                   Realizar Proposta ao Jogador
                 </button>
               ) : (
                 <>
-                  <button onClick={() => openProposal('buy')} style={{ ...btnBase, padding: '10px', background: '#00e676', color: '#001a0d', border: 'none', width: '100%' }}>
+                  <button onClick={() => openProposal('buy')} style={{ ...btnBase, padding: '10px', background: '#3b82f6', color: '#ffffff', border: 'none', width: '100%' }}>
                     Fazer Proposta de Compra
                   </button>
                   <button onClick={() => openProposal('loan')} style={{ ...btnBase, padding: '10px', background: 'transparent', color: '#40c4ff', borderColor: 'rgba(64,196,255,0.3)', width: '100%' }}>
@@ -685,7 +685,7 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
               <button
                 type="submit"
                 disabled={proposalSubmitting}
-                style={{ ...btnBase, padding: '10px 18px', background: '#00e676', color: '#001a0d', border: 'none', opacity: proposalSubmitting ? 0.7 : 1 }}
+                style={{ ...btnBase, padding: '10px 18px', background: '#3b82f6', color: '#ffffff', border: 'none', opacity: proposalSubmitting ? 0.7 : 1 }}
               >
                 {proposalSubmitting ? 'Enviando...' : 'Enviar Proposta'}
               </button>

@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from engine.simulation import seeded_simulation, simulate_match
 from models.coach import Coach
+from models.game_save import GameSave
 from models.league import League
 from models.player import Player
 from models.simulation_run import SimulationRun
@@ -20,8 +21,14 @@ from services.league_service import generate_calendar
 router = APIRouter(prefix="/lab", tags=["simulation-lab"])
 _PLAYER_BY_ID: ContextVar[dict] = ContextVar("lab_player_cache", default={})
 _CANCEL_EVENTS: dict[str, asyncio.Event] = {}
-_RUN_WORLD_IDS = ("lab", "baseline")  # baseline rows are historical lab runs
+_RUN_WORLD_IDS = ("lab", "baseline", "lab_europe")  # baseline rows are historical lab runs
 _LAB_SOURCE_WORLD = "baseline"
+
+# As 5 principais ligas europeias, isoladas do Brasileirão: não disputam entre
+# si nem com a Champions League do Brasil (que não existe) — top 4 de cada
+# uma delas forma o grupo da Champions League europeia.
+EUROPE_COUNTRIES = ["Inglaterra", "Alemanha", "Itália", "Espanha", "França"]
+EUROPE_CL_SLOTS_PER_LEAGUE = 4
 
 
 class LabSimulationRequest(BaseModel):
@@ -611,6 +618,238 @@ async def _run_simulation(run_id: str):
         _CANCEL_EVENTS.pop(run_id, None)
 
 
+async def _resolve_source_world_id() -> str:
+    save = await GameSave.find_all().sort("-updated_at").first_or_none()
+    return save.world_id if save else "legacy"
+
+
+async def _load_europe_leagues(world_id: str):
+    leagues = await League.find(
+        League.world_id == world_id, League.division == 1
+    ).to_list()
+    leagues_by_country = {l.country: l for l in leagues if l.country in EUROPE_COUNTRIES}
+    missing = [c for c in EUROPE_COUNTRIES if c not in leagues_by_country]
+    if missing:
+        raise HTTPException(
+            409,
+            f"Faltam ligas criadas para: {', '.join(missing)}. "
+            "Crie a liga de 10 times desses países antes de simular.",
+        )
+
+    all_team_ids = set()
+    for league in leagues_by_country.values():
+        all_team_ids.update(league.teams)
+
+    all_teams = await Team.find(Team.world_id == world_id).to_list()
+    teams_by_id = {str(t.id): t for t in all_teams if str(t.id) in all_team_ids}
+    for country, league in leagues_by_country.items():
+        if len(league.teams) < 2:
+            raise HTTPException(409, f"A liga de {country} não tem times suficientes.")
+
+    all_players = await Player.find(Player.world_id == world_id).to_list()
+    players_by_id = {str(p.id): p for p in all_players}
+    coaches_by_team_id = {
+        str(c.id): c for c in await Coach.find(Coach.world_id == world_id).to_list()
+    }
+    return leagues_by_country, teams_by_id, players_by_id, coaches_by_team_id
+
+
+async def _play_round_robin(
+    group_key: str,
+    team_ids: list[str],
+    rounds,
+    teams_by_id: dict,
+    players_by_id: dict,
+    run: SimulationRun,
+    cancel_event,
+    group_totals: dict,
+    completed_counter: list,
+    total_matches: int,
+):
+    """Roda um returno completo e devolve a classificação final (standings)."""
+    standings = {
+        team_id: {
+            "points": 0, "wins": 0, "draws": 0, "losses": 0,
+            "goals_for": 0, "goals_against": 0, "played": 0,
+        }
+        for team_id in team_ids
+    }
+    yellow_totals = defaultdict(int)
+    suspended_until = {}
+
+    for round_item in rounds:
+        if round_item.round_number == 20:
+            yellow_totals.clear()
+        for league_match in round_item.matches:
+            if run.cancel_requested or (cancel_event and cancel_event.is_set()):
+                raise asyncio.CancelledError()
+            home_template = teams_by_id[league_match.home_team_id]
+            away_template = teams_by_id[league_match.away_team_id]
+            home = _copy_team_for_round(home_template, suspended_until, round_item.round_number)
+            away = _copy_team_for_round(away_template, suspended_until, round_item.round_number)
+            home = await apply_cpu_lineup_rotation(home, persist=False, player_cache=players_by_id)
+            away = await apply_cpu_lineup_rotation(away, persist=False, player_cache=players_by_id)
+            match_instructions = {"_simulation_lab": True, "_lab_context": {}}
+            events, score, _analysis, _ratings, _stamina, _passes, _opp_state = await simulate_match(
+                home, away, match_instructions,
+            )
+            _record_team_match(home, "home", score, events, group_totals, standings)
+            _record_team_match(away, "away", score, events, group_totals, standings)
+            _update_discipline(events, {"home": home, "away": away}, yellow_totals, suspended_until, round_item.round_number)
+            completed_counter[0] += 1
+            run.progress = {
+                "percent": round(completed_counter[0] * 100 / max(total_matches, 1), 2),
+                "completed_matches": completed_counter[0],
+                "total_matches": total_matches,
+                "current_season": run.progress.get("current_season", 0),
+                "current_division": group_key,
+                "current_round": round_item.round_number,
+            }
+            await run.replace()
+            await asyncio.sleep(0)
+    return standings
+
+
+def _ranked_standings(standings: dict, teams_by_id: dict) -> list[str]:
+    return sorted(
+        standings.keys(),
+        key=lambda team_id: (
+            -standings[team_id]["points"],
+            -(standings[team_id]["goals_for"] - standings[team_id]["goals_against"]),
+            -standings[team_id]["goals_for"],
+            teams_by_id[team_id].name,
+        ),
+    )
+
+
+async def _run_europe_simulation(run_id: str):
+    run = await SimulationRun.get(run_id)
+    if not run:
+        return
+    cancel_event = _CANCEL_EVENTS.get(run_id)
+    run.status = "running"
+    run.started_at = datetime.utcnow()
+    await run.replace()
+
+    player_cache_token = None
+    try:
+        world_id = await _resolve_source_world_id()
+        leagues_by_country, teams_by_id, players_by_id, coaches_by_team_id = await _load_europe_leagues(world_id)
+        player_cache_token = _PLAYER_BY_ID.set(players_by_id)
+
+        rounds_by_country = {
+            country: generate_calendar(league.teams, datetime(2026, 8, 1))
+            for country, league in leagues_by_country.items()
+        }
+        matches_per_season = sum(
+            sum(len(r.matches) for r in rounds) for rounds in rounds_by_country.values()
+        )
+        cl_team_count = EUROPE_CL_SLOTS_PER_LEAGUE * len(EUROPE_COUNTRIES)
+        cl_matches_per_season = cl_team_count * (cl_team_count - 1)  # turno e returno
+        total_matches = run.seasons_requested * (matches_per_season + cl_matches_per_season)
+        completed = [0]
+
+        group_totals = defaultdict(_new_team_totals)
+        league_title_counts = defaultdict(int)
+        cl_title_counts = defaultdict(int)
+        run.progress = {"percent": 0.0, "completed_matches": 0, "total_matches": total_matches,
+                        "current_season": 0, "current_division": None, "current_round": 0}
+        await run.replace()
+
+        for season_index in range(run.seasons_requested):
+            season_number = season_index + 1
+            run.progress = {**run.progress, "current_season": season_number}
+            with seeded_simulation((run.seed + season_index) % (2**63)):
+                cl_qualifiers = []
+                league_standings_this_season = {}
+                for country, league in leagues_by_country.items():
+                    standings = await _play_round_robin(
+                        f"{country}", league.teams, rounds_by_country[country],
+                        teams_by_id, players_by_id, run, cancel_event,
+                        group_totals, completed, total_matches,
+                    )
+                    ranking = _ranked_standings(standings, teams_by_id)
+                    league_title_counts[(country, ranking[0])] += 1
+                    cl_qualifiers.extend(ranking[:EUROPE_CL_SLOTS_PER_LEAGUE])
+                    league_standings_this_season[country] = {
+                        "ranking": ranking, "standings": standings,
+                    }
+
+                cl_rounds = generate_calendar(cl_qualifiers, datetime(2027, 1, 1))
+                cl_standings = await _play_round_robin(
+                    "Champions League", cl_qualifiers, cl_rounds,
+                    teams_by_id, players_by_id, run, cancel_event,
+                    group_totals, completed, total_matches,
+                )
+                cl_ranking = _ranked_standings(cl_standings, teams_by_id)
+                cl_title_counts[cl_ranking[0]] += 1
+
+            run.seasons_completed = season_number
+            await run.replace()
+
+        leagues_summary = []
+        for country, league in leagues_by_country.items():
+            team_rows = []
+            for team_id in league.teams:
+                team = teams_by_id[team_id]
+                coach = coaches_by_team_id.get(str(team.coach_id)) if team.coach_id else None
+                team_rows.append({
+                    "team_id": team_id,
+                    "team_name": team.name,
+                    "coach_name": getattr(coach, "name", None),
+                    "titles": league_title_counts[(country, team_id)],
+                    "title_percent": round(league_title_counts[(country, team_id)] * 100 / run.seasons_requested, 2),
+                    "home": _metrics_from_totals(group_totals[(team_id, "home")]),
+                    "away": _metrics_from_totals(group_totals[(team_id, "away")]),
+                })
+            team_rows.sort(key=lambda r: -r["titles"])
+            leagues_summary.append({"country": country, "league_name": league.name, "teams": team_rows})
+
+        cl_rows = sorted(
+            [
+                {
+                    "team_id": team_id,
+                    "team_name": teams_by_id[team_id].name,
+                    "country": teams_by_id[team_id].country,
+                    "titles": cl_title_counts[team_id],
+                    "title_percent": round(cl_title_counts[team_id] * 100 / run.seasons_requested, 2),
+                }
+                for team_id in {tid for q in [lg.teams for lg in leagues_by_country.values()] for tid in q}
+                if cl_title_counts[team_id] > 0
+            ],
+            key=lambda r: -r["titles"],
+        )
+
+        run.summary = {
+            "seed": run.seed,
+            "label": run.label,
+            "seasons": run.seasons_requested,
+            "source_world_id": world_id,
+            "leagues": leagues_summary,
+            "champions_league": {
+                "slots_per_league": EUROPE_CL_SLOTS_PER_LEAGUE,
+                "champions": cl_rows,
+            },
+        }
+        run.status = "completed"
+        run.progress = {**run.progress, "percent": 100.0}
+        run.completed_at = datetime.utcnow()
+        await run.replace()
+    except asyncio.CancelledError:
+        run.status = "cancelled"
+        run.completed_at = datetime.utcnow()
+        await run.replace()
+    except Exception as exc:
+        run.status = "failed"
+        run.error = str(exc)[:1000]
+        run.completed_at = datetime.utcnow()
+        await run.replace()
+    finally:
+        if player_cache_token is not None:
+            _PLAYER_BY_ID.reset(player_cache_token)
+        _CANCEL_EVENTS.pop(run_id, None)
+
+
 def _serialize_run(run: SimulationRun, include_summary: bool = False):
     result = {
         "id": str(run.id),
@@ -644,6 +883,23 @@ async def start_simulation(request: LabSimulationRequest, background_tasks: Back
     await run.insert()
     _CANCEL_EVENTS[str(run.id)] = asyncio.Event()
     background_tasks.add_task(_run_simulation, str(run.id))
+    return _serialize_run(run)
+
+
+@router.post("/simulate-europe", status_code=202)
+async def start_europe_simulation(request: LabSimulationRequest, background_tasks: BackgroundTasks):
+    seed = request.seed if request.seed is not None else secrets.randbits(32)
+    run = SimulationRun(
+        world_id="lab_europe",
+        mode="europe",
+        label=request.label,
+        seed=seed,
+        seasons_requested=request.seasons,
+        status="queued",
+    )
+    await run.insert()
+    _CANCEL_EVENTS[str(run.id)] = asyncio.Event()
+    background_tasks.add_task(_run_europe_simulation, str(run.id))
     return _serialize_run(run)
 
 

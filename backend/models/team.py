@@ -41,6 +41,9 @@ class Team(WorldDocument):
     coach_grace_games_left: int = 3
     consecutive_losses: int = 0
     loss_streak_alerted: bool = False
+    external_id: Optional[str] = None
+    source: Optional[str] = None
 
     class Settings:
         name = "teams"
+        indexes = ["world_id", [("source", 1), ("external_id", 1), ("world_id", 1)]]

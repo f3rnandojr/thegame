@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { saveAPI, financeAPI, teamsAPI, engineAPI, trainingAPI, playersAPI, playerStatsAPI, youthAcademyAPI, transferAPI, notificationsAPI } from '../services/api'
+﻿import { useEffect, useRef, useState } from 'react'
+import { saveAPI, financeAPI, teamsAPI, engineAPI, trainingAPI, playersAPI, playerStatsAPI, youthAcademyAPI, transferAPI, notificationsAPI, gameAPI } from '../services/api'
 import { useMatchStore } from '../store'
 import LeaguePage from './LeaguePage'
 import FinancePage from './FinancePage'
@@ -20,6 +20,49 @@ function shortDate(value) {
   if (!value) return '-'
   return new Date(value).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
+
+function fmtDateOnly(value) {
+  if (!value) return '-'
+  return new Date(value).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })
+}
+
+function phaseLabel(phase) {
+  if (phase === 'preseason') return 'Pré-temporada'
+  if (phase === 'season') return 'Temporada'
+  return 'Calendário'
+}
+
+const NAV_GROUPS = [
+  {
+    id: 'time',
+    label: 'Time',
+    items: [
+      { id: 'squad', label: 'Elenco' },
+      { id: 'tactics', label: 'Tática', onlyWhenPendingMatch: true },
+      { id: 'training', label: 'Treino' },
+      { id: 'youth', label: 'Base' },
+    ],
+  },
+  {
+    id: 'competicao',
+    label: 'Competição',
+    items: [
+      { id: 'summary', label: 'Resumo', leagueTab: 'summary' },
+      { id: 'calendar', label: 'Calendário', leagueTab: 'calendar' },
+      { id: 'standings', label: 'Classificação', leagueTab: 'standings' },
+      { id: 'results', label: 'Resultados', leagueTab: 'results' },
+    ],
+  },
+  {
+    id: 'clube',
+    label: 'Clube',
+    items: [
+      { id: 'finance', label: 'Financeiro' },
+      { id: 'transfers', label: 'Transferências' },
+      { id: 'load', label: 'Trocar save' },
+    ],
+  },
+]
 
 export default function SavePage({ navigate, saveId }) {
   const [tab, setTab] = useState(saveId ? 'league' : 'load')
@@ -42,6 +85,8 @@ export default function SavePage({ navigate, saveId }) {
   const [squadStats, setSquadStats] = useState({})
   const [statsYear, setStatsYear] = useState(null)
   const [selectedSquadPlayerId, setSelectedSquadPlayerId] = useState(null)
+  const [squadPositionFilter, setSquadPositionFilter] = useState('ALL')
+  const [squadSort, setSquadSort] = useState({ key: null, dir: 1 })
   const [squadTeamId, setSquadTeamId] = useState(null)
   const [squadTeamName, setSquadTeamName] = useState(null)
   const [squadTeamLogo, setSquadTeamLogo] = useState(null)
@@ -52,6 +97,64 @@ export default function SavePage({ navigate, saveId }) {
   const [academyMsg, setAcademyMsg] = useState('')
   const [intakeResult, setIntakeResult] = useState(null)
   const [unreadNotifications, setUnreadNotifications] = useState(0)
+  const [gameState, setGameState] = useState(null)
+  const [advancingDay, setAdvancingDay] = useState(false)
+  const [openMenu, setOpenMenu] = useState(null)
+  const navRef = useRef(null)
+
+  useEffect(() => {
+    function handleOutsideClick(event) {
+      if (navRef.current && !navRef.current.contains(event.target)) setOpenMenu(null)
+    }
+    document.addEventListener('mousedown', handleOutsideClick)
+    return () => document.removeEventListener('mousedown', handleOutsideClick)
+  }, [])
+
+  useEffect(() => {
+    if (!save?.save_id) return
+    gameAPI.getState(save.save_id).then(res => setGameState(res.data)).catch(() => {})
+  }, [save?.save_id, save?.current_round])
+
+  async function advanceDay() {
+    if (advancingDay || !save?.save_id) return
+    setAdvancingDay(true)
+    try {
+      const res = await gameAPI.advanceDay(save.save_id)
+      setGameState(res.data)
+      if (res.data?.status === 'BLOCKED') {
+        setMessage('Você tem uma partida pendente. Jogue-a antes de avançar o dia.')
+        return
+      }
+      const resolved = res.data?.resolved_transfer_proposals?.length ?? 0
+      if (resolved > 0) {
+        setMessage(`${resolved} nova(s) mensagem(ns) de transferência na caixa de entrada.`)
+      } else if (res.data?.can_play_matches) {
+        setMessage('Data de jogo alcançada. A próxima rodada está liberada.')
+      }
+    } catch {
+      setMessage('Erro ao avançar dia.')
+    } finally {
+      setAdvancingDay(false)
+    }
+  }
+
+  function openSection(groupId, item) {
+    setOpenMenu(null)
+    setSquadTeamId(null)
+    setSquadTeamName(null)
+    setSquadTeamLogo(null)
+    if (item.id === 'tactics') {
+      if (matchState?.canPlay) navigate('tactics', { leagueId: matchState.leagueId, roundNumber: matchState.roundNumber, saveId: save.save_id })
+      return
+    }
+    if (groupId === 'competicao') {
+      setLeagueReturnTab(item.leagueTab)
+      setTab('league')
+      return
+    }
+    setTab(item.id)
+    if (item.id === 'league') setLeagueReturnTab('summary')
+  }
 
   async function refreshUnreadNotifications() {
     if (!save?.user_team_id) return
@@ -351,17 +454,6 @@ export default function SavePage({ navigate, saveId }) {
     }
   }
 
-  const tabs = [
-    { id: 'league', label: 'Liga' },
-    { id: 'squad', label: 'Elenco' },
-    { id: 'youth', label: 'Base' },
-    { id: 'training', label: 'Treino' },
-    { id: 'finance', label: 'Financeiro' },
-    { id: 'transfers', label: 'Transferências' },
-    { id: 'notifications', label: 'Notificacoes' },
-    { id: 'load', label: 'Save' },
-  ]
-
   const btnBase = {
     cursor: 'pointer',
     fontFamily: 'var(--font-display)',
@@ -406,7 +498,7 @@ export default function SavePage({ navigate, saveId }) {
               <div style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 4 }}>
                 {save ? `Serie B ${save.season} - Rodada ${save.current_round}` : 'Escolha um save para continuar'}
               </div>
-              <div style={{ color: '#00e676', fontFamily: 'var(--font-display)', fontSize: 13, marginTop: 8 }}>
+              <div style={{ color: '#3b82f6', fontFamily: 'var(--font-display)', fontSize: 13, marginTop: 8 }}>
                 Saldo: {money(save?.balance)}
               </div>
             </div>
@@ -418,8 +510,8 @@ export default function SavePage({ navigate, saveId }) {
                     disabled={!matchState.canPlay}
                     style={{
                       ...btnBase, padding: '10px 20px',
-                      background: matchState.canPlay ? 'linear-gradient(90deg, #00c853, #00e676)' : 'rgba(255,255,255,0.07)',
-                      color: matchState.canPlay ? '#001a0d' : 'var(--text-muted)',
+                      background: matchState.canPlay ? 'linear-gradient(90deg, #1e3a8a, #3b82f6)' : 'rgba(255,255,255,0.07)',
+                      color: matchState.canPlay ? '#ffffff' : 'var(--text-muted)',
                       border: 'none',
                       cursor: matchState.canPlay ? 'pointer' : 'not-allowed',
                     }}
@@ -427,8 +519,44 @@ export default function SavePage({ navigate, saveId }) {
                     ▶ Jogar Partida
                   </button>
                 )}
+
+                <button
+                  onClick={() => { setTab('notifications'); setOpenMenu(null) }}
+                  title="Notificações"
+                  style={{
+                    ...btnBase, position: 'relative', width: 40, height: 40, padding: 0,
+                    display: 'grid', placeItems: 'center', fontSize: 16,
+                    background: tab === 'notifications' ? 'var(--bg-primary)' : 'var(--bg-card)',
+                    color: tab === 'notifications' ? '#3b82f6' : 'var(--text-secondary)',
+                    borderColor: tab === 'notifications' ? '#3b82f6' : 'rgba(255,255,255,0.1)',
+                  }}
+                >
+                  🔔
+                  {unreadNotifications > 0 && (
+                    <span style={{
+                      position: 'absolute', top: -4, right: -4,
+                      minWidth: 17, height: 17, padding: '0 4px',
+                      borderRadius: 999, background: '#ef5350', color: '#fff',
+                      fontSize: 10, fontWeight: 900, lineHeight: '17px',
+                      display: 'inline-block', textAlign: 'center',
+                    }}>
+                      {unreadNotifications}
+                    </span>
+                  )}
+                </button>
+
+                <button onClick={advanceDay} disabled={advancingDay} style={{
+                  ...btnBase, padding: '10px 20px', fontSize: 14,
+                  background: advancingDay ? 'rgba(255,255,255,0.08)' : 'linear-gradient(90deg, #1e3a8a, #3b82f6)',
+                  color: advancingDay ? 'var(--text-muted)' : '#ffffff',
+                  border: 'none',
+                  cursor: advancingDay ? 'not-allowed' : 'pointer',
+                }}>
+                  {advancingDay ? 'Avançando...' : 'Próximo dia'}
+                </button>
+
                 <button onClick={handleManualSave} style={{
-                  ...btnBase, padding: '10px 18px', background: '#00e676', color: '#001a0d', border: 'none',
+                  ...btnBase, padding: '10px 18px', fontSize: 14, background: 'var(--bg-card)', color: 'var(--text-primary)', border: '1px solid rgba(255,255,255,0.12)',
                 }}>
                   Salvar
                 </button>
@@ -436,7 +564,7 @@ export default function SavePage({ navigate, saveId }) {
                   useMatchStore.getState().clearActiveSave()
                   navigate('menu')
                 }} style={{
-                  ...btnBase, padding: '7px 14px', background: 'transparent', color: '#ef5350',
+                  ...btnBase, padding: '7px 14px', fontSize: 14, background: 'transparent', color: '#ef5350',
                   border: '1px solid rgba(239,83,80,0.35)', marginLeft: 8,
                 }}>
                   Sair
@@ -444,6 +572,13 @@ export default function SavePage({ navigate, saveId }) {
               </div>
             )}
           </div>
+
+          {gameState && (
+            <div style={{ marginTop: 10, fontSize: 12, color: 'var(--text-muted)', fontFamily: 'var(--font-display)' }}>
+              Dia {gameState.current_day} · {phaseLabel(gameState.current_phase)} · {fmtDateOnly(gameState.current_date)}
+              {gameState.next_match_day ? ` · próximo jogo em ${gameState.next_match_day} dia(s)` : ''}
+            </div>
+          )}
 
           {save?.manager && save?.user_team_id && (
             <div style={{ marginTop: 16, padding: 14, borderRadius: 8, background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.1)' }}>
@@ -460,7 +595,7 @@ export default function SavePage({ navigate, saveId }) {
                 <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                   <span style={{ color: 'var(--text-muted)' }}>Propostas:</span>
                   {save.manager.offers.map(offer => (
-                    <button key={offer.team_id} onClick={() => acceptManagerOffer(offer.team_id)} style={{ ...btnBase, padding: '7px 11px', background: '#00e676', color: '#001a0d', border: 'none' }}>
+                    <button key={offer.team_id} onClick={() => acceptManagerOffer(offer.team_id)} style={{ ...btnBase, padding: '7px 11px', background: '#3b82f6', color: '#ffffff', border: 'none' }}>
                       Assumir {offer.team_name}
                     </button>
                   ))}
@@ -474,30 +609,63 @@ export default function SavePage({ navigate, saveId }) {
             </div>
           )}
 
-          <div style={{ display: 'flex', gap: 8, marginTop: 22 }}>
-            {tabs.map(t => (
-              <button key={t.id} onClick={() => { setTab(t.id); setSquadTeamId(null); setSquadTeamName(null); setSquadTeamLogo(null); if (t.id === 'league') setLeagueReturnTab('summary') }} style={{
-                ...btnBase,
-                padding: '11px 18px',
-                background: tab === t.id ? 'var(--bg-primary)' : 'transparent',
-                color: tab === t.id ? 'var(--text-primary)' : 'var(--text-muted)',
-                borderColor: tab === t.id ? '#00e676' : 'transparent',
-                position: 'relative',
-              }}>
-                {t.label}
-                {t.id === 'notifications' && unreadNotifications > 0 && (
-                  <span style={{
-                    position: 'absolute', top: 3, right: 3,
-                    minWidth: 16, height: 16, padding: '0 4px',
-                    borderRadius: 999, background: '#ef5350', color: '#fff',
-                    fontSize: 9, fontWeight: 900, lineHeight: '16px',
-                    display: 'inline-block', textAlign: 'center',
-                  }}>
-                    {unreadNotifications}
-                  </span>
-                )}
-              </button>
-            ))}
+          <div ref={navRef} style={{ display: 'flex', gap: 8, marginTop: 22 }}>
+            {NAV_GROUPS.map(group => {
+              const items = group.items.filter(item => !item.onlyWhenPendingMatch || matchState?.hasUnplayedMatch)
+              if (items.length === 0) return null
+              const isActive = group.id === 'competicao'
+                ? tab === 'league'
+                : items.some(item => item.id === tab)
+              const isOpen = openMenu === group.id
+              return (
+                <div key={group.id} style={{ position: 'relative' }}>
+                  <button
+                    onClick={() => setOpenMenu(isOpen ? null : group.id)}
+                    style={{
+                      ...btnBase,
+                      padding: '11px 18px',
+                      fontSize: 14,
+                      background: isActive || isOpen ? 'var(--bg-primary)' : 'transparent',
+                      color: isActive || isOpen ? 'var(--text-primary)' : 'var(--text-muted)',
+                      borderColor: isActive ? '#3b82f6' : isOpen ? 'rgba(255,255,255,0.2)' : 'transparent',
+                    }}
+                  >
+                    {group.label} {isOpen ? '▴' : '▾'}
+                  </button>
+
+                  {isOpen && (
+                    <div style={{
+                      position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 50,
+                      minWidth: 200, background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.12)',
+                      borderRadius: 8, overflow: 'hidden', boxShadow: '0 12px 32px rgba(0,0,0,0.45)',
+                    }}>
+                      {items.map(item => {
+                        const itemActive = group.id === 'competicao'
+                          ? tab === 'league' && leagueReturnTab === item.leagueTab
+                          : tab === item.id
+                        return (
+                          <button
+                            key={item.id}
+                            onClick={() => openSection(group.id, item)}
+                            style={{
+                              ...btnBase,
+                              display: 'block', width: '100%', textAlign: 'left',
+                              padding: '11px 16px', fontSize: 14, fontWeight: itemActive ? 800 : 600,
+                              textTransform: 'none', letterSpacing: 0,
+                              background: itemActive ? 'rgba(59,130,246,0.08)' : 'transparent',
+                              color: itemActive ? '#3b82f6' : 'var(--text-primary)',
+                              border: 'none', borderRadius: 0,
+                            }}
+                          >
+                            {item.label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </div>
           {message && <div style={{ marginTop: 10, color: '#00e676', fontSize: 12 }}>{message}</div>}
         </div>
@@ -505,6 +673,7 @@ export default function SavePage({ navigate, saveId }) {
 
       {tab === 'league' && save && (
         <LeaguePage
+          key={leagueReturnTab}
           navigate={navigate}
           embedded
           initialLeagueId={save.league_id}
@@ -517,26 +686,32 @@ export default function SavePage({ navigate, saveId }) {
       )}
 
       {tab === 'squad' && (() => {
-        const COL = '34px 54px 1fr 48px 64px 50px 42px 58px 52px 50px 46px 34px 34px 90px 90px 120px'
         const isOpponent = !!squadTeamId
-        const cellMuted = { color: 'var(--text-muted)', fontSize: 11 }
-        const cellNum  = { fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 13 }
+        const cellMuted = { color: 'var(--text-muted)', fontSize: 13 }
+        const cellNum  = { fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 14 }
         const allSquadPlayers = [
           ...(roster?.starters ?? []),
           ...(roster?.bench ?? []),
           ...(roster?.unavailable ?? []),
         ]
-        const byPositions = positions => allSquadPlayers
-          .filter(p => positions.includes(String(p.position || '').toUpperCase()))
-          .sort((a, b) => {
-            const posA = positions.indexOf(String(a.position || '').toUpperCase())
-            const posB = positions.indexOf(String(b.position || '').toUpperCase())
-            if (posA !== posB) return posA - posB
-            return Number(a.jersey_number || 99) - Number(b.jersey_number || 99)
-          })
-        const cardIcon = color => (
-          <span style={{ display: 'inline-block', width: 8, height: 12, borderRadius: 2, background: color }} />
-        )
+        const ROLE_LABELS = {
+          traditional: 'Tradicional', traditional_keeper: 'Goleiro Tradicional', sweeper_keeper: 'Líbero-goleiro', distributor: 'Distribuidor',
+          stopper: 'Stopper', libero: 'Líbero', ball_playing: 'Zagueiro Construtor', no_nonsense: 'Linha Dura',
+          full_back: 'Lateral', wing_back: 'Ala', attacking_fullback: 'Lateral Ofensivo', defensive_fullback: 'Lateral Defensivo', inverted_fullback: 'Lateral Invertido',
+          anchor: 'Âncora', defensive: 'Volante Defensivo', ball_winner: 'Marcador', deep_lying_playmaker: 'Armador Recuado', box_to_box: 'Box-to-Box',
+          ritmista: 'Ritmista', advanced_playmaker: 'Armador Avançado', armador_ofensivo: 'Armador Ofensivo', shadow_striker: 'Segundo Atacante',
+          advanced_forward: 'Atacante Avançado', poacher: 'Oportunista', inside_forward: 'Ponta Invertido', winger: 'Ponta', target_man: 'Pivô', false_nine: 'Falso 9', wide_forward: 'Atacante Aberto',
+        }
+        const roleLabel = role => ROLE_LABELS[role] || (role ? String(role).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : '-')
+        const POSITION_GROUPS = [
+          { id: 'ALL', label: 'Todos', positions: null },
+          { id: 'GOL', label: 'GOL', positions: ['GK'] },
+          { id: 'ZAG', label: 'ZAG', positions: ['CB'] },
+          { id: 'LAT', label: 'LAT', positions: ['LB', 'RB'] },
+          { id: 'VOL', label: 'VOL', positions: ['CDM'] },
+          { id: 'MEI', label: 'MEI', positions: ['CM', 'CAM'] },
+          { id: 'ATA', label: 'ATA', positions: ['LW', 'RW', 'ST'] },
+        ]
         const moraleColor = morale => {
           if (morale >= 80) return '#00e676'
           if (morale >= 65) return '#69f0ae'
@@ -555,38 +730,105 @@ export default function SavePage({ navigate, saveId }) {
           if (Number.isNaN(end.getTime())) return null
           return end.toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' })
         }
+        const refNow = gameState?.current_date ? new Date(gameState.current_date) : new Date()
+        const isContractSoon = value => {
+          if (!value) return false
+          const end = new Date(value)
+          if (Number.isNaN(end.getTime())) return false
+          const months = (end.getTime() - refNow.getTime()) / (1000 * 60 * 60 * 24 * 30)
+          return months >= 0 && months <= 6
+        }
+        const ratingStars = value => {
+          const n = Number(value) || 0
+          if (n >= 85) return 5
+          if (n >= 80) return 4.5
+          if (n >= 76) return 4
+          if (n >= 72) return 3.5
+          if (n >= 68) return 3
+          if (n >= 64) return 2.5
+          if (n >= 60) return 2
+          return 1.5
+        }
+        const StarRating = ({ value }) => {
+          const pct = (ratingStars(value) / 5) * 100
+          return (
+            <span title={String(Math.round(Number(value) || 0))} style={{ position: 'relative', display: 'inline-block', fontSize: 13, lineHeight: 1, letterSpacing: 1, cursor: 'default' }}>
+              <span style={{ color: 'rgba(255,255,255,0.14)' }}>★★★★★</span>
+              <span style={{ position: 'absolute', top: 0, left: 0, overflow: 'hidden', width: `${pct}%`, whiteSpace: 'nowrap', color: '#c9a227' }}>★★★★★</span>
+            </span>
+          )
+        }
 
-        const renderGroup = (title, players, accentColor) => !players.length ? null : [
-          <div key={`hdr-${title}`} style={{
-            padding: '0 0 8px', background: 'transparent',
-            borderTop: 'none', borderBottom: 'none',
-            fontFamily: 'var(--font-display)', fontSize: 15,
-            letterSpacing: 0, color: accentColor, marginTop: 16,
-          }}>{title}</div>,
-          <div key={`cols-${title}`} style={{
-            display: 'grid', gridTemplateColumns: COL,
-            padding: '7px 16px', gap: 0,
-            background: 'rgba(0,230,118,0.05)',
-            color: 'var(--text-muted)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.1em',
+        const COLW = '190px 60px 150px 56px 110px 100px 100px 80px 100px 100px 100px 110px'
+        const COLUMNS = [
+          { key: 'name',          label: 'Nome' },
+          { key: 'position',      label: 'Pos.' },
+          { key: 'tactical_role', label: 'Função' },
+          { key: 'age',           label: 'Idade' },
+          { key: 'nationality',   label: 'País' },
+          { key: 'overall',       label: 'Qualidade' },
+          { key: 'potential',     label: 'Potencial' },
+          { key: 'minutes',       label: 'Minutos' },
+          { key: 'morale',        label: 'Moral' },
+          { key: 'market_value',  label: 'Valor' },
+          { key: 'salary',        label: 'Salário' },
+          { key: 'contract_end',  label: 'Contrato' },
+        ]
+        const sortValue = (p, key) => {
+          const st = squadStats[p._id] || {}
+          switch (key) {
+            case 'name': return (p.name || '').toLowerCase()
+            case 'position': return p.position || ''
+            case 'tactical_role': return roleLabel(p.tactical_role)
+            case 'age': return Number(p.age || 0)
+            case 'nationality': return p.nationality || ''
+            case 'overall': return Number(p.overall || 0)
+            case 'potential': return Number(p.potential || 0)
+            case 'minutes': return Number(st.minutes_played ?? 0)
+            case 'morale': return Number(p.morale ?? Math.round(Number(p.moral || 6.5) * 10))
+            case 'market_value': return Number(p.market_value || 0)
+            case 'salary': return Number(p.salary || 0)
+            case 'contract_end': return p.contract_end ? new Date(p.contract_end).getTime() : 0
+            default: return 0
+          }
+        }
+        const toggleSort = key => setSquadSort(s => (s.key === key ? { key, dir: -s.dir } : { key, dir: 1 }))
+
+        const activeGroup = POSITION_GROUPS.find(g => g.id === squadPositionFilter) || POSITION_GROUPS[0]
+        const filteredPlayers = allSquadPlayers.filter(p => !activeGroup.positions || activeGroup.positions.includes(String(p.position || '').toUpperCase()))
+        const sortedPlayers = [...filteredPlayers].sort((a, b) => {
+          if (!squadSort.key) return 0
+          const av = sortValue(a, squadSort.key)
+          const bv = sortValue(b, squadSort.key)
+          if (typeof av === 'string') return av.localeCompare(bv) * squadSort.dir
+          return (av - bv) * squadSort.dir
+        })
+
+        const renderTable = players => !players.length ? null : [
+          <div key="cols" style={{
+            display: 'grid', gridTemplateColumns: COLW,
+            padding: '8px 16px', gap: 0,
+            background: '#16161a',
+            position: 'sticky', top: 0, zIndex: 2,
+            color: '#9aa0a6', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.08em',
           }}>
-            <span>#</span>
-            <span>Moral</span>
-            <span style={{ paddingLeft: 28 }}>Nome</span>
-            <span>OVR</span>
-            <span>Fisico</span>
-            <span style={{ paddingLeft: 8 }}>Idade</span>
-            <span style={{ paddingLeft: 8 }} title="Jogos">J</span>
-            <span style={{ paddingLeft: 4 }}>Min</span>
-            <span style={{ paddingLeft: 4 }}>Nota</span>
-            <span style={{ paddingLeft: 4 }}>Gols</span>
-            <span style={{ paddingLeft: 4 }}>Ass</span>
-            <span style={{ paddingLeft: 4 }} title="Cartões amarelos">{cardIcon('#ffd740')}</span>
-            <span style={{ paddingLeft: 4 }} title="Cartões vermelhos">{cardIcon('#e53935')}</span>
-            <span>Valor</span>
-            <span>Salário</span>
-            <span>Contrato</span>
+            {COLUMNS.map((col, i) => (
+              <span
+                key={col.key}
+                onClick={() => toggleSort(col.key)}
+                style={{
+                  cursor: 'pointer', userSelect: 'none',
+                  position: col.key === 'name' ? 'sticky' : undefined,
+                  left: col.key === 'name' ? 0 : undefined,
+                  background: col.key === 'name' ? '#16161a' : 'transparent',
+                  paddingLeft: col.key === 'name' ? 28 : (i > 0 ? 4 : 0),
+                }}
+              >
+                {col.label}{squadSort.key === col.key ? (squadSort.dir === 1 ? ' ▲' : ' ▼') : ''}
+              </span>
+            ))}
           </div>,
-          ...players.flatMap(p => {
+          ...players.map((p, idx) => {
             const isSelected = selectedSquadPlayerId === p._id
             const isLoan = p.status === 'emprestado'
             const loanFrom = p.loan_from_team_name || p.origin_team_name || p.loan_club || ''
@@ -606,66 +848,65 @@ export default function SavePage({ navigate, saveId }) {
             const num     = p.jersey_number || 0
             const morale = Number(p.morale ?? Math.round(Number(p.moral || 6.5) * 10))
             const trend = valueTrend(p)
+            const contractSoon = isContractSoon(p.contract_end)
+            const status = p.is_injured
+              ? { label: 'Lesionado', color: '#ef5350' }
+              : p.unavailable_reason
+                ? { label: 'Suspenso', color: '#ff8a65' }
+                : null
+            const zebraBg = idx % 2 === 0 ? '#101014' : '#0b0b0f'
+            const rowBg = isSelected ? '#1a1a1f' : zebraBg
+            const stickyBg = rowBg
+            const moraleLow = morale < 40
             const rows = [
               <div
                 key={p._id}
                 onClick={() => setSelectedSquadPlayerId(isSelected ? null : p._id)}
                 style={{
-                  display: 'grid', gridTemplateColumns: COL,
-                  alignItems: 'center', padding: '9px 16px',
+                  display: 'grid', gridTemplateColumns: COLW,
+                  alignItems: 'center', padding: '7px 16px',
                   borderBottom: isSelected ? 'none' : '1px solid rgba(255,255,255,0.04)',
                   cursor: 'pointer',
-                  background: isSelected ? 'rgba(255,255,255,0.04)' : 'rgba(0,18,24,0.65)',
+                  background: rowBg,
                   gap: 0,
+                  fontSize: 14,
+                  color: '#e8e8ea',
                   transition: 'background 0.1s',
                 }}
               >
-                <span style={{ ...cellMuted, fontSize: 12 }}>{num > 0 ? num : '-'}</span>
-                <span title={p.morale_status || `${morale}%`} style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
-                  <span style={{ width: 28, height: 5, borderRadius: 999, background: 'rgba(255,255,255,0.08)', overflow: 'hidden', display: 'inline-block' }}>
-                    <span style={{ display: 'block', height: '100%', width: `${Math.max(0, Math.min(100, morale))}%`, background: moraleColor(morale) }} />
-                  </span>
-                  <span style={{ ...cellNum, color: moraleColor(morale), fontSize: 11 }}>{morale}</span>
-                </span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                  <FlagBadge code={p.nationality_code} nationality={p.nationality} />
+                <div style={{ position: 'sticky', left: 0, background: stickyBg, display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, paddingRight: 8 }}>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                      <span style={{ fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</span>
+                      {status && (
+                        <span style={{ fontSize: 10, color: status.color, border: `1px solid ${status.color}55`, borderRadius: 999, padding: '1px 6px', flexShrink: 0 }}>{status.label}</span>
+                      )}
+                    </div>
                     {isLoan && (
-                      <div style={{ fontSize: 10, color: '#ffd740', fontFamily: 'var(--font-display)' }}>
+                      <div style={{ fontSize: 11, color: '#b0b0b5', fontFamily: 'var(--font-display)' }}>
                         {loanFrom || 'Emprestado'}{loanEnd ? ` · ${loanEnd}` : ''}
-                      </div>
-                    )}
-                    {!isLoan && contractEnd && (
-                      <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-display)' }}>
-                        Contrato: {contractEnd}
                       </div>
                     )}
                   </div>
                 </div>
-                <span style={{ ...cellNum, color: '#00e676', paddingLeft: 8, display: 'flex', alignItems: 'baseline', gap: 4, whiteSpace: 'nowrap' }}>
-                  {Math.round(Number(p.overall || 0))}
-                  {Number(p.potential || 0) > Math.round(Number(p.overall || 0)) && (
-                    <span title="Potencial" style={{ color: '#69f0ae', fontSize: 10, fontWeight: 700 }}>
-                      {'>'} {Math.round(Number(p.potential))}
-                    </span>
-                  )}
+                <span style={{ ...cellMuted, color: '#9aa0a6', fontSize: 13, paddingLeft: 4 }}>{p.position}</span>
+                <span style={{ ...cellMuted, color: '#9aa0a6', fontSize: 13, paddingLeft: 4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{roleLabel(p.tactical_role)}</span>
+                <span style={{ ...cellMuted, color: '#9aa0a6', fontSize: 13, paddingLeft: 4 }}>{p.age ?? '-'}</span>
+                <span style={{ ...cellMuted, color: '#9aa0a6', fontSize: 13, paddingLeft: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <FlagBadge code={p.nationality_code} nationality={p.nationality} />
+                  {(p.nationality_code || '').toUpperCase() || '-'}
                 </span>
-                <span style={{ ...cellNum, color: Number(p.stamina ?? 100) < 55 ? '#ef9a9a' : '#00e676', paddingLeft: 4 }}>{Math.round(Number(p.stamina ?? 100))}%</span>
-                <span style={{ ...cellMuted, paddingLeft: 8 }}>{p.age ?? '-'}</span>
-                <span style={{ ...cellNum, color: jogos > 0 ? 'var(--text-primary)' : 'var(--text-muted)', paddingLeft: 8 }}>{jogos}</span>
-                <span style={{ ...cellNum, color: minutos > 0 ? 'var(--text-primary)' : 'var(--text-muted)', paddingLeft: 4 }}>{minutos > 0 ? minutos : '-'}</span>
-                <span style={{ ...cellNum, color: notaColor ?? 'var(--text-muted)', paddingLeft: 4 }}>{nota > 0 ? nota.toFixed(1) : '-'}</span>
-                <span style={{ ...cellNum, color: gols > 0 ? '#00e676' : 'var(--text-muted)', paddingLeft: 4 }}>{gols}</span>
-                <span style={{ ...cellNum, color: ass > 0 ? '#69f0ae' : 'var(--text-muted)', paddingLeft: 4 }}>{ass}</span>
-                <span style={{ ...cellNum, color: am > 0 ? '#ffd740' : 'var(--text-muted)', paddingLeft: 4 }}>{am}</span>
-                <span style={{ ...cellNum, color: av > 0 ? '#ef9a9a' : 'var(--text-muted)', paddingLeft: 4 }}>{av}</span>
-                <span style={{ ...cellNum, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-start', whiteSpace: 'nowrap' }}>
-                  {money(p.market_value)}
-                  <span title={`Valor anterior: ${money(p.market_value_previous || p.market_value)}`} style={{ color: trend.color, fontSize: 14, lineHeight: 1 }}>{trend.icon}</span>
+                <span style={{ paddingLeft: 4 }}><StarRating value={p.overall} /></span>
+                <span style={{ paddingLeft: 4 }}><StarRating value={p.potential} /></span>
+                <span style={{ ...cellNum, color: '#e8e8ea', paddingLeft: 4 }}>{(squadStats[p._id]?.minutes_played ?? 0) > 0 ? squadStats[p._id].minutes_played : '-'}</span>
+                <span title={`${morale}%`} style={{ display: 'flex', alignItems: 'center', minWidth: 0, paddingLeft: 4 }}>
+                  <span style={{ width: 40, height: 3, borderRadius: 999, background: 'rgba(255,255,255,0.1)', overflow: 'hidden', display: 'inline-block' }}>
+                    <span style={{ display: 'block', height: '100%', width: `${Math.max(0, Math.min(100, morale))}%`, background: moraleLow ? '#ef5350' : '#e8e8ea' }} />
+                  </span>
                 </span>
-                <span style={{ ...cellNum, color: '#ffd740', whiteSpace: 'nowrap' }}>{money(Number(p.salary ?? 0))}</span>
-                <span style={{ ...cellNum, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{contractEnd || '-'}</span>
+                <span style={{ ...cellNum, color: '#e8e8ea', whiteSpace: 'nowrap' }}>{money(p.market_value)}</span>
+                <span style={{ ...cellNum, color: '#e8e8ea', whiteSpace: 'nowrap' }}>{money(Number(p.salary ?? 0))}</span>
+                <span style={{ ...cellNum, color: contractSoon ? '#ffd740' : '#9aa0a6', whiteSpace: 'nowrap' }}>{contractEnd || '-'}</span>
               </div>,
             ]
             if (isSelected) {
@@ -703,7 +944,7 @@ export default function SavePage({ navigate, saveId }) {
                     </span>
                     <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{p.position}</span>
                     <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      Perfil: <span style={{ color: '#00e676', fontFamily: 'var(--font-display)', fontWeight: 900, marginLeft: 4 }}>{Math.round(p.overall || 0)}</span>
+                      Perfil: <span style={{ color: '#3b82f6', fontFamily: 'var(--font-display)', fontWeight: 900, marginLeft: 4 }}>{Math.round(p.overall || 0)}</span>
                     </span>
                     {potential > 0 && (
                       <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
@@ -725,7 +966,7 @@ export default function SavePage({ navigate, saveId }) {
                           : <>
                             <button onClick={e => { e.stopPropagation(); openContractModal(p, 'renew') }} style={{
                               ...btnBase, padding: '5px 14px', fontSize: 10,
-                              background: 'rgba(0,230,118,0.1)', color: '#00e676', borderColor: 'rgba(0,230,118,0.25)',
+                              background: 'rgba(59,130,246,0.1)', color: '#3b82f6', borderColor: 'rgba(59,130,246,0.25)',
                             }}>Renovar</button>
                             <button onClick={e => { e.stopPropagation(); openContractModal(p, 'terminate') }} style={{
                               ...btnBase, padding: '5px 14px', fontSize: 10,
@@ -762,7 +1003,7 @@ export default function SavePage({ navigate, saveId }) {
                         borderRadius: 6, padding: '8px 10px', minHeight: 58,
                       }}>
                         <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 5 }}>{label}</div>
-                        <div style={{ fontFamily: 'var(--font-display)', fontWeight: 900, fontSize: 18, color: '#00e676' }}>{Math.round(Number(value || 0))}</div>
+                        <div style={{ fontFamily: 'var(--font-display)', fontWeight: 900, fontSize: 18, color: '#3b82f6' }}>{Math.round(Number(value || 0))}</div>
                       </div>
                     ))}
                   </div>
@@ -782,12 +1023,12 @@ export default function SavePage({ navigate, saveId }) {
                     </div>
                     <div style={{ background: 'rgba(0,0,0,0.22)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 6, padding: '8px 10px' }}>
                       <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>Evolução</div>
-                      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, color: '#00e676', fontSize: 13 }}>{potential > 0 ? `${potential} potencial` : 'Sem potencial cadastrado'}</div>
+                      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, color: '#3b82f6', fontSize: 13 }}>{potential > 0 ? `${potential} potencial` : 'Sem potencial cadastrado'}</div>
                       <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>{growthRate > 0 ? `Crescimento: ${growthRate.toFixed(2)}/mês` : 'Sem projeção de crescimento'}</div>
                     </div>
                     <div style={{ background: 'rgba(0,0,0,0.22)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 6, padding: '8px 10px' }}>
                       <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>Temporada</div>
-                      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, color: '#00e676', fontSize: 13 }}>{jogos} jogos • {minutos} min</div>
+                      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, color: '#3b82f6', fontSize: 13 }}>{jogos} jogos • {minutos} min</div>
                       <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>{rating > 0 ? `Nota média ${rating.toFixed(1)} • ${gols} gol(s) • ${assists} assist.` : 'Ainda sem dados da temporada'}</div>
                     </div>
                   </div>
@@ -795,17 +1036,17 @@ export default function SavePage({ navigate, saveId }) {
               )
             }
             return rows
-          }),
+          }).flat(),
         ]
 
         return (
-          <div style={{ maxWidth: 1180, margin: '0 auto', padding: 24 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+          <div style={{ maxWidth: 1320, margin: '0 auto', padding: 24, background: '#0b0b0f' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 {isOpponent && (
                   <button
                     onClick={() => { setSquadTeamId(null); setSquadTeamName(null); setSquadTeamLogo(null); setLeagueReturnTab('standings'); setTab('league') }}
-                    style={{ ...btnBase, padding: '6px 14px', fontSize: 11, background: 'var(--bg-card)', color: 'var(--text-muted)' }}
+                    style={{ ...btnBase, padding: '6px 14px', fontSize: 14, background: '#16161a', color: '#9aa0a6', borderColor: 'rgba(255,255,255,0.1)' }}
                   >← Classificação</button>
                 )}
                 {isOpponent && squadTeamLogo && (
@@ -816,45 +1057,41 @@ export default function SavePage({ navigate, saveId }) {
                     onError={e => { e.currentTarget.style.display = 'none' }}
                   />
                 )}
-                <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, textTransform: 'uppercase', margin: 0 }}>
+                <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, textTransform: 'uppercase', margin: 0, color: '#fff' }}>
                   {isOpponent && squadTeamName ? squadTeamName : 'Elenco'}
                 </h2>
+                <span style={{ fontSize: 14, color: '#9aa0a6' }}>{allSquadPlayers.length} jogador{allSquadPlayers.length === 1 ? '' : 'es'}</span>
               </div>
               {!isOpponent && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-display)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Temporada:</span>
+                  <span style={{ fontSize: 14, color: '#9aa0a6', fontFamily: 'var(--font-display)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Temporada:</span>
                   {[null, 2026].map(y => (
                     <button key={y ?? 'atual'} onClick={() => { setStatsYear(y); setSelectedSquadPlayerId(null) }} style={{
-                      ...btnBase, fontSize: 10, padding: '4px 12px',
-                      background: statsYear === y ? 'rgba(0,230,118,0.1)' : 'var(--bg-card)',
-                      color: statsYear === y ? '#00e676' : 'var(--text-muted)',
-                      borderColor: statsYear === y ? 'rgba(0,230,118,0.3)' : 'rgba(255,255,255,0.08)',
+                      ...btnBase, fontSize: 13, padding: '4px 12px',
+                      background: '#16161a',
+                      color: statsYear === y ? '#fff' : '#9aa0a6',
+                      borderColor: statsYear === y ? 'rgba(255,255,255,0.4)' : 'rgba(255,255,255,0.08)',
                     }}>{y === null ? 'Atual' : y}</button>
                   ))}
                 </div>
               )}
             </div>
-            <div style={{ background: 'transparent', border: 'none', borderRadius: 0, overflow: 'visible' }}>
-              <div style={{
-                display: 'none', gridTemplateColumns: COL,
-                padding: '7px 16px', gap: 0,
-                color: 'var(--text-muted)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.1em',
-                borderBottom: '1px solid rgba(255,255,255,0.08)',
-              }}>
-                <span>#</span>
-                <span style={{ paddingLeft: 28 }}>Nome</span>
-                <span style={{ paddingLeft: 8 }}>Idade</span>
-                <span style={{ paddingLeft: 8 }} title="Jogos">J</span>
-                <span style={{ paddingLeft: 4 }}>Min</span>
-                <span style={{ paddingLeft: 4 }}>Gols</span>
-                <span style={{ paddingLeft: 4 }}>Ass</span>
-                <span style={{ paddingLeft: 4 }} title="Cartões amarelos">{cardIcon('#ffd740')}</span>
-                <span style={{ paddingLeft: 4 }} title="Cartões vermelhos">{cardIcon('#e53935')}</span>
+
+            <div style={{ display: 'flex', gap: 6, marginBottom: 14, flexWrap: 'wrap' }}>
+              {POSITION_GROUPS.map(g => (
+                <button key={g.id} onClick={() => setSquadPositionFilter(g.id)} style={{
+                  ...btnBase, fontSize: 13, padding: '6px 14px',
+                  background: '#16161a',
+                  color: squadPositionFilter === g.id ? '#fff' : '#9aa0a6',
+                  borderColor: squadPositionFilter === g.id ? 'rgba(255,255,255,0.4)' : 'rgba(255,255,255,0.1)',
+                }}>{g.label}</button>
+              ))}
+            </div>
+
+            <div style={{ overflowX: 'auto', maxHeight: '70vh', overflowY: 'auto', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8, background: '#0b0b0f' }}>
+              <div style={{ minWidth: 1180 }}>
+                {renderTable(sortedPlayers)}
               </div>
-              {renderGroup('Goleiros', byPositions(['GK']), 'var(--text-primary)')}
-              {renderGroup('Defensores', byPositions(['CB', 'LB', 'RB']), 'var(--text-primary)')}
-              {renderGroup('Meio-campistas', byPositions(['CDM', 'CM', 'CAM']), 'var(--text-primary)')}
-              {renderGroup('Atacantes', byPositions(['LW', 'RW', 'ST']), 'var(--text-primary)')}
             </div>
           </div>
         )
@@ -938,7 +1175,7 @@ export default function SavePage({ navigate, saveId }) {
                     </div>
                     <div>
                       <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-display)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>OVR dos jovens</div>
-                      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 16, color: '#00e676', marginTop: 4 }}>
+                      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 16, color: '#3b82f6', marginTop: 4 }}>
                         {academy?.ovr_range?.[0]}–{academy?.ovr_range?.[1]}
                       </div>
                     </div>
@@ -957,7 +1194,7 @@ export default function SavePage({ navigate, saveId }) {
                     onClick={handleIntake}
                     disabled={academyLoading || academy?.last_intake_season === Number(save?.season || 2027)}
                     style={{
-                      ...btnBase, padding: '12px 22px', background: '#00e676', color: '#001a0d', border: 'none',
+                      ...btnBase, padding: '12px 22px', background: '#3b82f6', color: '#ffffff', border: 'none',
                       opacity: (academyLoading || academy?.last_intake_season === Number(save?.season || 2027)) ? 0.45 : 1,
                     }}
                   >
@@ -985,14 +1222,14 @@ export default function SavePage({ navigate, saveId }) {
                 const upgradeCost = cfg.monthly_cost * 6
                 return (
                   <div key={lvl} style={{
-                    background: isCurrent ? `rgba(${lvl === 'top' ? '239,83,80' : '0,230,118'},0.07)` : 'var(--bg-card)',
+                    background: isCurrent ? `rgba(${lvl === 'top' ? '239,83,80' : '59,130,246'},0.07)` : 'var(--bg-card)',
                     border: `1px solid ${isCurrent ? LEVEL_COLOR[lvl] : 'rgba(255,255,255,0.07)'}`,
                     borderRadius: 8, padding: 14,
                     opacity: isLocked ? 0.45 : 1,
                   }}>
                     <div style={{ fontFamily: 'var(--font-display)', fontSize: 11, fontWeight: 900, color: LEVEL_COLOR[lvl], textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>
                       {LEVEL_LABELS[lvl]}
-                      {isCurrent && <span style={{ marginLeft: 6, fontSize: 9, color: '#00e676', background: 'rgba(0,230,118,0.15)', padding: '2px 5px', borderRadius: 3 }}>ATUAL</span>}
+                      {isCurrent && <span style={{ marginLeft: 6, fontSize: 9, color: '#3b82f6', background: 'rgba(59,130,246,0.15)', padding: '2px 5px', borderRadius: 3 }}>ATUAL</span>}
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>OVR {cfg.ovr_min}–{cfg.ovr_max}</div>
                     <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Pot. {cfg.max_potential}</div>
@@ -1003,7 +1240,7 @@ export default function SavePage({ navigate, saveId }) {
                       <button
                         onClick={() => handleUpgrade(lvl)}
                         disabled={academyLoading}
-                        style={{ ...btnBase, width: '100%', padding: '7px 0', fontSize: 9, background: 'rgba(0,230,118,0.1)', color: '#00e676', borderColor: 'rgba(0,230,118,0.3)' }}
+                        style={{ ...btnBase, width: '100%', padding: '7px 0', fontSize: 9, background: 'rgba(59,130,246,0.1)', color: '#3b82f6', borderColor: 'rgba(59,130,246,0.3)' }}
                       >
                         Upgrade<br />
                         <span style={{ fontWeight: 400, fontSize: 9 }}>R$ {upgradeCost.toLocaleString('pt-BR')}</span>
@@ -1016,8 +1253,8 @@ export default function SavePage({ navigate, saveId }) {
 
             {/* ── Intake results ── */}
             {intakeResult && (
-              <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(0,230,118,0.2)', borderRadius: 10, padding: 20 }}>
-                <div style={{ fontFamily: 'var(--font-display)', fontSize: 13, color: '#00e676', marginBottom: 14, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+              <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(59,130,246,0.2)', borderRadius: 10, padding: 20 }}>
+                <div style={{ fontFamily: 'var(--font-display)', fontSize: 13, color: '#3b82f6', marginBottom: 14, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
                   Fornada {intakeResult.season} — {intakeResult.count} jogadores promovidos
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 56px 52px 52px', gap: 0, padding: '5px 12px', fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
@@ -1030,7 +1267,7 @@ export default function SavePage({ navigate, saveId }) {
                       <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{p.age} anos</div>
                     </div>
                     <span style={{ fontFamily: 'var(--font-display)', color: 'var(--text-muted)', fontSize: 12 }}>{p.position}</span>
-                    <span style={{ fontFamily: 'var(--font-display)', fontWeight: 900, color: '#00e676' }}>{p.overall}</span>
+                    <span style={{ fontFamily: 'var(--font-display)', fontWeight: 900, color: '#3b82f6' }}>{p.overall}</span>
                     <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, color: '#69f0ae' }}>{p.potential}</span>
                   </div>
                 ))}
@@ -1056,7 +1293,7 @@ export default function SavePage({ navigate, saveId }) {
                 Sugerir Treino
               </button>
               <button onClick={handleStartTraining} disabled={!roster || trainingLoading || !trainingStatus.available} style={{
-                ...btnBase, padding: '11px 18px', background: '#00e676', color: '#001a0d', border: 'none',
+                ...btnBase, padding: '11px 18px', background: '#3b82f6', color: '#ffffff', border: 'none',
                 opacity: (trainingLoading || !trainingStatus.available) ? 0.55 : 1,
               }}>
                 {trainingStatus.available ? 'Iniciar Treino' : 'Treino Realizado'}
@@ -1079,12 +1316,12 @@ export default function SavePage({ navigate, saveId }) {
           )}
 
           {trainingLoading && (
-            <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(0,230,118,0.25)', borderRadius: 8, padding: 16, marginBottom: 18 }}>
-              <div style={{ color: '#00e676', fontFamily: 'var(--font-display)', fontSize: 12, textTransform: 'uppercase', marginBottom: 10 }}>
+            <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(59,130,246,0.25)', borderRadius: 8, padding: 16, marginBottom: 18 }}>
+              <div style={{ color: '#3b82f6', fontFamily: 'var(--font-display)', fontSize: 12, textTransform: 'uppercase', marginBottom: 10 }}>
                 Processando treino semanal
               </div>
               <div style={{ height: 8, background: 'rgba(255,255,255,0.08)', borderRadius: 99, overflow: 'hidden', marginBottom: 10 }}>
-                <div style={{ width: `${trainingProgress}%`, height: '100%', background: '#00e676', transition: 'width 0.8s ease' }} />
+                <div style={{ width: `${trainingProgress}%`, height: '100%', background: '#3b82f6', transition: 'width 0.8s ease' }} />
               </div>
               <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{trainingText}</div>
             </div>
@@ -1115,7 +1352,7 @@ export default function SavePage({ navigate, saveId }) {
                       </div>
                     </div>
                     <div style={{ textAlign: 'right' }}>
-                      <div style={{ color: '#00e676', fontFamily: 'var(--font-display)', fontWeight: 900 }}>{Number(player.overall || 0).toFixed(1)}</div>
+                      <div style={{ color: '#3b82f6', fontFamily: 'var(--font-display)', fontWeight: 900 }}>{Number(player.overall || 0).toFixed(1)}</div>
                       <div style={{ color: stamina < 45 ? '#ef9a9a' : '#00e676', fontSize: 11 }}>{Math.round(stamina)}%</div>
                     </div>
                   </div>
@@ -1249,9 +1486,9 @@ export default function SavePage({ navigate, saveId }) {
                   onClick={() => setContractAction('renew')}
                   style={{
                     ...btnBase, flex: 1, padding: '10px',
-                    background: contractAction === 'renew' ? '#00e676' : 'transparent',
-                    color: contractAction === 'renew' ? '#001a0d' : 'var(--text-muted)',
-                    borderColor: contractAction === 'renew' ? '#00e676' : 'rgba(255,255,255,0.12)',
+                    background: contractAction === 'renew' ? '#3b82f6' : 'transparent',
+                    color: contractAction === 'renew' ? '#ffffff' : 'var(--text-muted)',
+                    borderColor: contractAction === 'renew' ? '#3b82f6' : 'rgba(255,255,255,0.12)',
                   }}
                 >
                   Renovar
@@ -1323,8 +1560,8 @@ export default function SavePage({ navigate, saveId }) {
                 disabled={contractSubmitting}
                 style={{
                   ...btnBase, padding: '10px 18px',
-                  background: contractAction === 'renew' ? '#00e676' : '#ef5350',
-                  color: contractAction === 'renew' ? '#001a0d' : '#190707',
+                  background: contractAction === 'renew' ? '#3b82f6' : '#ef5350',
+                  color: contractAction === 'renew' ? '#ffffff' : '#190707',
                   border: 'none', opacity: contractSubmitting ? 0.7 : 1,
                 }}
               >
@@ -1351,7 +1588,7 @@ export default function SavePage({ navigate, saveId }) {
                   {item.user_team_name} - {item.season} - Rodada {item.current_round} - {shortDate(item.updated_at)}
                 </div>
               </div>
-              <button onClick={() => handleLoad(item.save_id)} style={{ ...btnBase, padding: '9px 14px', background: '#00e676', color: '#001a0d', border: 'none' }}>Carregar</button>
+              <button onClick={() => handleLoad(item.save_id)} style={{ ...btnBase, padding: '9px 14px', background: '#3b82f6', color: '#ffffff', border: 'none' }}>Carregar</button>
               <button onClick={() => handleDelete(item.save_id)} style={{ ...btnBase, padding: '9px 14px', background: 'transparent', color: '#ef5350', borderColor: 'rgba(239,83,80,0.35)' }}>Deletar</button>
             </div>
           ))}

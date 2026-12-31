@@ -2,6 +2,7 @@ import asyncio
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 
 from models.game_save import GameSave
 from models.game_state import GameState
@@ -20,11 +21,17 @@ from models.notification import Notification
 from models.sponsorship import Sponsorship
 from models.transfer_proposal import TransferProposal
 from routes.league_route import serialize_league
-from routes.finance_route import refresh_team_finance_snapshot
+from routes.finance_route import refresh_team_finance_snapshot, process_monthly_finances
+from services.europe_lab_service import EUROPE_COUNTRIES
 from services.game_state_service import get_or_create_game_state, reset_game_state
 from services.league_service import create_league_with_calendar
 from services.transfer_service import TransferService
-from services.world_service import create_world_from_baseline
+from services.world_service import (
+    create_world_from_live_source,
+    describe_live_countries,
+    live_country_clubs,
+    resolve_new_game_source_world_id,
+)
 
 
 router = APIRouter(tags=["game"])
@@ -371,7 +378,38 @@ def resolve_next_calendar_date(state: GameState, leagues: list[League] | None = 
     return min(candidate_dates)
 
 
-def _state_payload(state: GameState, due_proposals=None, next_calendar_date: datetime | None = None) -> dict:
+def _find_pending_user_match(leagues: list[League], user_team_id: str | None, current_date: datetime) -> dict | None:
+    """Returns the earliest unplayed match of the user's team whose match day has already
+    arrived, so advance-day can refuse to skip past it instead of leaving it stranded."""
+    if not user_team_id:
+        return None
+    candidates = []
+    for league in leagues:
+        for round_item in league.rounds:
+            for match in round_item.matches:
+                if match.played:
+                    continue
+                if user_team_id not in (match.home_team_id, match.away_team_id):
+                    continue
+                scheduled_date = match.scheduled_date
+                if not scheduled_date or scheduled_date.date() > current_date.date():
+                    continue
+                candidates.append((scheduled_date, league, round_item, match))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0])
+    scheduled_date, league, round_item, match = candidates[0]
+    return {
+        "league_id": str(league.id),
+        "league_name": league.name,
+        "round_number": round_item.round_number,
+        "scheduled_date": scheduled_date.isoformat(),
+        "home_team_id": match.home_team_id,
+        "away_team_id": match.away_team_id,
+    }
+
+
+def _state_payload(state: GameState, due_proposals=None, next_calendar_date: datetime | None = None, blocked_match: dict | None = None) -> dict:
     season_start_date = datetime(state.current_season, 4, 1)
     current_date = _game_current_date(state)
     next_match_day = None
@@ -382,7 +420,7 @@ def _state_payload(state: GameState, due_proposals=None, next_calendar_date: dat
         next_match_day = (season_start_date - current_date).days
 
     return {
-        "status": "SUCCESS",
+        "status": "BLOCKED" if blocked_match else "SUCCESS",
         "current_season": state.current_season,
         "current_day": state.current_day,
         "current_phase": state.current_phase,
@@ -391,6 +429,7 @@ def _state_payload(state: GameState, due_proposals=None, next_calendar_date: dat
         "season_start_date": season_start_date.isoformat(),
         "next_match_day": next_match_day,
         "can_play_matches": current_date >= season_start_date,
+        "blocked_match": blocked_match,
         "resolved_transfer_proposals": [
             {
                 "id": str(proposal.id),
@@ -564,17 +603,68 @@ async def build_default_leagues():
     return created_leagues, warnings
 
 
+COUNTRY_FLAG_CODE = {
+    "Brasil": "BR", "Espanha": "ES", "Inglaterra": "GB", "Alemanha": "DE",
+    "Itália": "IT", "França": "FR", "Rússia": "RU", "Portugal": "PT",
+}
+
+
+def _flag_emoji(country: str) -> str:
+    code = COUNTRY_FLAG_CODE.get(country)
+    if not code:
+        return "🏳️"
+    return "".join(chr(0x1F1E6 + ord(letter) - ord("A")) for letter in code)
+
+
+@router.get("/new-game/options")
+async def new_game_options():
+    """No DB writes: countries/divisions eligible for a new game (same clubs the
+    Lab already uses, read from the player's own live save), plus clubs per
+    country, so the frontend can build the Novo Jogo wizard."""
+    source_world_id = await resolve_new_game_source_world_id()
+    info = await describe_live_countries(source_world_id)
+    clubs_by_country = await live_country_clubs(source_world_id)
+    for entry in info["countries"]:
+        entry["flag"] = _flag_emoji(entry["country"])
+        entry["clubs"] = clubs_by_country.get(entry["country"], [])
+        entry["club_count"] = len(entry["clubs"])
+    return info
+
+
+class NewGameRequest(BaseModel):
+    countries: list[str] | None = None
+    club_name: str | None = None
+    club_country: str | None = None
+
+
 @router.post("/new-game")
-async def new_game():
+async def new_game(req: NewGameRequest | None = None):
+    req = req or NewGameRequest()
     async with new_game_lock:
         try:
-            save, leagues = await create_world_from_baseline()
+            source_world_id = await resolve_new_game_source_world_id()
+            save, leagues = await create_world_from_live_source(source_world_id, req.countries)
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Falha ao clonar o baseline: {exc}") from exc
+            raise HTTPException(status_code=500, detail=f"Falha ao clonar o save: {exc}") from exc
         primary_league = next(
             (league for league in leagues if league.country == "Brasil" and league.division == 2),
             leagues[0],
         )
+
+        chosen_team_id = None
+        chosen_league_id = None
+        if req.club_name:
+            query = Team.find(Team.world_id == save.world_id, Team.name == req.club_name)
+            if req.club_country:
+                query = Team.find(Team.world_id == save.world_id, Team.name == req.club_name, Team.country == req.club_country)
+            team = await query.first_or_none()
+            if team:
+                league = next((item for item in leagues if team.id and str(team.id) in item.teams), None)
+                if league:
+                    from routes.save_route import select_save_team, SelectSaveTeamRequest
+                    await select_save_team(str(save.id), SelectSaveTeamRequest(league_id=str(league.id), team_id=str(team.id)))
+                    chosen_team_id = str(team.id)
+                    chosen_league_id = str(league.id)
 
         return {
             "status": "SUCCESS",
@@ -582,8 +672,9 @@ async def new_game():
             "save_id": str(save.id),
             "world_id": save.world_id,
             "league": serialize_league(primary_league),
-            "league_id": str(primary_league.id),
+            "league_id": chosen_league_id or str(primary_league.id),
             "leagues": [serialize_league(league) for league in leagues],
+            "user_team_id": chosen_team_id,
             "warnings": [],
             "current_round": 1,
             "current_day": 1,
@@ -600,6 +691,14 @@ async def advance_day(user_id: str = "default", world_id: str = "legacy"):
         await state.insert()
     season = str(state.current_season)
     leagues = await League.find(League.season == season, League.world_id == world_id).to_list()
+
+    user_team_record = await UserTeam.find_one(UserTeam.world_id == world_id)
+    user_team_id = user_team_record.team_id if user_team_record else None
+    pending_match = _find_pending_user_match(leagues, user_team_id, _game_current_date(state))
+    if pending_match:
+        next_calendar_date = resolve_next_calendar_date(state, leagues)
+        return _state_payload(state, next_calendar_date=next_calendar_date, blocked_match=pending_match)
+
     next_calendar_date = resolve_next_calendar_date(state, leagues)
 
     if next_calendar_date is None:
@@ -612,6 +711,13 @@ async def advance_day(user_id: str = "default", world_id: str = "legacy"):
 
     if state.current_phase == "preseason" and _game_current_date(state) >= datetime(state.current_season, 4, 1):
         state.current_phase = "season"
+
+    game_now = _game_current_date(state)
+    month_key = f"{game_now.year}-{game_now.month:02d}"
+    if month_key != state.last_finance_month:
+        state.last_finance_month = month_key
+        await process_monthly_finances(world_id, game_now)
+
     state.updated_at = datetime.utcnow()
     await state.replace()
 
@@ -619,6 +725,11 @@ async def advance_day(user_id: str = "default", world_id: str = "legacy"):
     from services.contract_rules import notify_user_expiring_contracts
     await notify_user_expiring_contracts(world_id, _game_current_date(state))
     await TransferService.generate_cpu_market_activity(state.current_day, world_id=world_id)
+    user_team_for_market = await Team.get(user_team_record.team_id) if user_team_record else None
+    for europe_country in EUROPE_COUNTRIES:
+        if user_team_for_market and user_team_for_market.country == europe_country:
+            continue  # já coberto pela chamada acima (mercado do próprio time do usuário)
+        await TransferService.generate_cpu_market_activity(state.current_day, world_id=world_id, country=europe_country)
     due_proposals = await TransferService.resolve_pending_proposals(state.current_day, world_id=world_id)
     await _auto_simulate_cpu_rounds(world_id, leagues, _game_current_date(state))
     await _auto_train_user_team(world_id, state.current_season)

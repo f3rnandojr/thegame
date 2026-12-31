@@ -3,7 +3,7 @@ from __future__ import annotations
 import random
 from datetime import datetime
 
-from models.coach import Coach
+from models.coach import Coach, CoachTitle
 from models.coach_history import CoachHistory
 from models.game_save import GameSave
 from models.notification import Notification
@@ -18,6 +18,7 @@ from services.coach_rules import (
     MIN_REPUTATION_MARGIN,
     RELEGATION_DISMISSAL_BONUS,
     SERIE_B_ATTRACTIVENESS_PENALTY,
+    coach_accepts_offer,
 )
 
 
@@ -66,7 +67,7 @@ async def append_coach_history(
     ).insert()
 
 
-async def adjust_manager_reputation(world_id: str, team_id: str, delta: int, reason: str, season: str) -> None:
+async def adjust_manager_reputation(world_id: str, team_id: str, delta: int, reason: str, season: str, competition: str | None = None) -> None:
     team = await get_in_world(Team, team_id, world_id)
     if not team or not team.coach_id:
         return
@@ -81,6 +82,14 @@ async def adjust_manager_reputation(world_id: str, team_id: str, delta: int, rea
     coach = await get_in_world(Coach, team.coach_id, world_id)
     if coach:
         coach.reputation = max(0, min(100, _int_value(coach.reputation, 50) + delta))
+        if reason == "league_title":
+            coach.titles_won += 1
+            coach.titles.append(CoachTitle(
+                competition=competition or "Título",
+                season=season,
+                team_id=team_id,
+                team_name=team.name,
+            ))
         await coach.replace()
     if coach and coach.is_user_manager:
         save = await GameSave.find_one(GameSave.world_id == world_id, GameSave.manager_team_id == team_id, GameSave.manager_employed == True)
@@ -109,13 +118,14 @@ def _find_coach_plan(
     used: set[str] | None = None,
 ):
     used = used or set()
-    minimum_rep = max(0, _int_value(vacancy.prestige, 50) - MIN_REPUTATION_MARGIN)
+    vacancy_prestige = _int_value(vacancy.prestige, 50)
     candidates = []
     for coach in coaches:
         coach_id = str(coach.id)
         if coach_id in used or coach_id in excluded or coach_id in protected_user_ids or coach.is_user_manager:
             continue
-        if int(coach.reputation or 0) < minimum_rep or moves.get(coach_id, 0) >= MAX_COACH_MOVES_PER_SEASON:
+        accepts = coach_accepts_offer(vacancy_prestige, coach.reputation, getattr(coach, "unemployed_seasons", 0))
+        if not accepts or moves.get(coach_id, 0) >= MAX_COACH_MOVES_PER_SEASON:
             continue
         source = assigned.get(coach_id)
         if source:
@@ -191,7 +201,7 @@ async def hire_available_coach(team: Team, exclude_id: str | None = None) -> Coa
     assigned = {str(club.coach_id) for club in clubs if club.coach_id}
     user_saves = await GameSave.find(GameSave.world_id == team.world_id).to_list()
     user_coach_ids = {str(save.manager_coach_id) for save in user_saves if save.manager_coach_id}
-    required = max(0, _int_value(team.prestige, 50) - MIN_REPUTATION_MARGIN)
+    team_prestige = _int_value(team.prestige, 50)
     coaches = await Coach.find(Coach.world_id == team.world_id).to_list()
     eligible = [
         coach for coach in coaches
@@ -199,7 +209,26 @@ async def hire_available_coach(team: Team, exclude_id: str | None = None) -> Coa
         and str(coach.id) not in assigned
         and str(coach.id) not in user_coach_ids
         and not coach.is_user_manager
-        and int(coach.reputation or 0) >= required
+        and coach_accepts_offer(team_prestige, coach.reputation, getattr(coach, "unemployed_seasons", 0))
+    ]
+    if not eligible:
+        return None
+    return max(eligible, key=lambda item: (int(item.reputation or 0), str(item.id)))
+
+
+async def hire_any_available_coach(team: Team, exclude_id: str | None = None) -> Coach | None:
+    """Fallback hire with no acceptance-rule check, so every club ends with a coach."""
+    clubs = await Team.find(Team.world_id == team.world_id).to_list()
+    assigned = {str(club.coach_id) for club in clubs if club.coach_id}
+    user_saves = await GameSave.find(GameSave.world_id == team.world_id).to_list()
+    user_coach_ids = {str(save.manager_coach_id) for save in user_saves if save.manager_coach_id}
+    coaches = await Coach.find(Coach.world_id == team.world_id).to_list()
+    eligible = [
+        coach for coach in coaches
+        if str(coach.id) != str(exclude_id or "")
+        and str(coach.id) not in assigned
+        and str(coach.id) not in user_coach_ids
+        and not coach.is_user_manager
     ]
     if not eligible:
         return None
@@ -250,6 +279,7 @@ async def fill_coach_vacancies(
                 await destination.replace()
                 coach.available = False
                 coach.is_user_manager = False
+                coach.unemployed_seasons = 0
                 await coach.replace()
                 reason = "coach_moved" if source else "coach_hired"
                 await append_coach_history(destination, None, coach, reason, 0, season)
@@ -259,6 +289,27 @@ async def fill_coach_vacancies(
             break
         if not filled:
             break
+
+    # Nenhum treinador aceitou dentro da regra de reputacao: todo clube termina com treinador.
+    assigned = {str(team.coach_id): team for team in teams if team.coach_id}
+    for vacancy in [team for team in teams if not team.coach_id]:
+        coach = await hire_any_available_coach(vacancy, None)
+        if not coach:
+            continue
+        coach_id = str(coach.id)
+        vacancy.coach_id = coach_id
+        formation = getattr(coach.preferred_formation, "value", coach.preferred_formation)
+        vacancy.current_formation = str(formation)
+        vacancy.coach_grace_games_left = 3
+        vacancy.ultimatum_games_left = None
+        await vacancy.replace()
+        coach.available = False
+        coach.is_user_manager = False
+        coach.unemployed_seasons = 0
+        await coach.replace()
+        await append_coach_history(vacancy, None, coach, "coach_hired", 0, season)
+        moves[coach_id] = moves.get(coach_id, 0) + 1
+        changes.append({"team_id": str(vacancy.id), "coach_id": coach_id, "reason": "coach_hired"})
     return changes
 
 

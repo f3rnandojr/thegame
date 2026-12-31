@@ -147,6 +147,51 @@ async def refresh_team_finance_snapshot(team: Team, now: Optional[datetime] = No
     return snapshot
 
 
+async def process_monthly_finances(world_id: str, game_now: datetime) -> list[dict]:
+    """Runs once per in-game month per world: salaries (player + coach + staff +
+    academy) come out, sponsorship income comes in. Called from advance-day,
+    guarded there by GameState.last_finance_month so it never repeats."""
+    teams = await Team.find(Team.world_id == world_id).to_list()
+    processed = []
+    for team in teams:
+        snapshot = await refresh_team_finance_snapshot(team, game_now, save=False)
+        net = snapshot["net"]
+        team.finances.balance += net
+        team.is_in_debt = team.finances.balance < 0
+        await team.replace()
+
+        players = await Player.find(Player.team_id == str(team.id), Player.world_id == world_id).to_list()
+        for player in players:
+            months_left = int(getattr(player, "signing_bonus_months", 0) or 0)
+            if months_left > 0:
+                player.signing_bonus_months = months_left - 1
+                if player.signing_bonus_months <= 0:
+                    player.signing_bonus_monthly = 0
+                await player.replace()
+
+        await Transaction(
+            world_id=world_id,
+            team_id=str(team.id),
+            team_name=team.name,
+            type="credit" if net >= 0 else "debit",
+            category="monthly_finance",
+            description=(
+                f"Fechamento mensal - patrocinio {snapshot['income']:,} / "
+                f"folha {snapshot['expenses']:,}"
+            ),
+            amount=net,
+            date=game_now,
+            reference_type="monthly_finance",
+        ).insert()
+
+        processed.append({
+            "team_id": str(team.id), "team_name": team.name,
+            "income": snapshot["income"], "expenses": snapshot["expenses"],
+            "net": net, "new_balance": team.finances.balance,
+        })
+    return processed
+
+
 def calculate_stadium_revenue(stadium: Stadium) -> tuple[int, dict]:
     total = 0
     sections = {}
@@ -215,40 +260,26 @@ async def build_finance_summary(team_id: str, league_id: Optional[str] = None, c
     if not stadium:
         stadium = await Stadium.find_one(Stadium.team_id == team_id, Stadium.world_id == world_id)
 
+    # Fonte única de bilheteria: a partida já credita o saldo em routes/league_route.py
+    # (categoria "ticket", via calculate_attendance) assim que é simulada. Este resumo
+    # só LÊ esse valor para exibição — nunca credita de novo, e nunca paga um jogo
+    # que ainda não aconteceu.
     league, current_home_match = await get_current_home_match(team_id, league_id, current_round, world_id)
     stadium_revenue = 0
     stadium_breakdown = {}
     stadium_transaction_id = None
     match_reference = None
-    if stadium and current_home_match:
-        match_reference = current_home_match.match_id or f"{str(league.id)}:{current_home_match.home_team_id}:{current_home_match.away_team_id}:{current_home_match.scheduled_date.isoformat()}"
+    if stadium and current_home_match and current_home_match.match_id:
+        match_reference = current_home_match.match_id
         existing_tx = await Transaction.find_one(
             Transaction.team_id == team_id,
-            Transaction.category == "stadium_revenue",
+            Transaction.category == "ticket",
             Transaction.reference_id == match_reference,
             Transaction.world_id == world_id,
         )
         if existing_tx:
             stadium_revenue = existing_tx.amount
             stadium_transaction_id = str(existing_tx.id)
-        else:
-            stadium_revenue, stadium_breakdown = calculate_stadium_revenue(stadium)
-            if stadium_revenue:
-                team.finances.balance += stadium_revenue
-                tx = Transaction(
-                    team_id=team_id,
-                    team_name=team.name,
-                    type="credit",
-                    category="stadium_revenue",
-                    description="Bilheteria da rodada",
-                    amount=stadium_revenue,
-                    date=now,
-                    reference_id=match_reference,
-                    reference_type="match",
-                    world_id=world_id,
-                )
-                await tx.insert()
-                stadium_transaction_id = str(tx.id)
 
     monthly_income = sponsorship_income + stadium_revenue
     coach_salary = get_coach_salary(team)
@@ -496,138 +527,40 @@ async def update_stadium_prices(stadium_id: str, req: UpdateStadiumPricesRequest
 
 
 # ── Process month ──────────────────────────────────────────────────────────────
+# O fechamento mensal real roda automaticamente a cada virada de mes do calendario
+# do jogo (routes/game_route.py:advance_day -> process_monthly_finances), guardado
+# por GameState.last_finance_month para nunca repetir.
 
-class ProcessMonthRequest(BaseModel):
-    team_id: Optional[str] = None
-    world_id: str = "legacy"
 
-
-@router.post("/process-month")
-async def process_month(req: Optional[ProcessMonthRequest] = None):
-    now = datetime.utcnow()
-    team_id = req.team_id if req else None
-    world_id = req.world_id if req else "legacy"
-    teams = [await get_in_world(Team, team_id, world_id)] if team_id else await Team.find(Team.world_id == world_id).to_list()
-    teams = [team for team in teams if team]
-    if team_id and not teams:
-        raise HTTPException(404, "Time nao encontrado")
-
-    processed = []
+@router.get("/season-projection")
+async def season_projection(world_id: str = Query("legacy")):
+    """Somente leitura: projeta receita e folha anuais (mensal atual * 12) por
+    clube e sinaliza quem terminaria a temporada no negativo. Nao grava nada."""
+    teams = await Team.find(Team.world_id == world_id).to_list()
+    rows = []
     for team in teams:
-        current_team_id = str(team.id)
-        players = await Player.find(Player.team_id == current_team_id, Player.world_id == world_id).to_list()
-        snapshot = await refresh_team_finance_snapshot(team, now, save=False)
-        income = snapshot["income"]
-        expenses = snapshot["expenses"]
-        net = snapshot["net"]
-        player_expenses = snapshot["player_expenses"]
-        signing_bonus_expenses = snapshot["signing_bonus_expenses"]
-        coach_salary = snapshot["coach_salary"]
-        staff_salary = snapshot["staff_salary"]
-        staff_expenses = coach_salary + staff_salary
-        academy_cost = snapshot["academy_cost"]
-        tv_total = await get_tv_rights(team)
-
-        team.finances.balance += net + tv_total
-        team.is_in_debt = team.finances.balance < 0
-        await team.replace()
-
-        for player in players:
-            months_left = int(getattr(player, "signing_bonus_months", 0) or 0)
-            if months_left > 0:
-                player.signing_bonus_months = months_left - 1
-                if player.signing_bonus_months <= 0:
-                    player.signing_bonus_monthly = 0
-                await player.replace()
-
-        tx = Transaction(
-            world_id=world_id,
-            team_id=current_team_id,
-            team_name=team.name,
-            type="credit" if net >= 0 else "debit",
-            category="monthly_balance",
-            description=(
-                f"Fechamento mensal - receita {income:,} / "
-                f"jogadores {player_expenses:,} / luvas {signing_bonus_expenses:,} / comissao tecnica {staff_expenses:,}"
-                + (f" / base {academy_cost:,}" if academy_cost else "")
-            ),
-            amount=net,
-            date=now,
-            reference_type="monthly_finance",
-        )
-        await tx.insert()
-
-        if tv_total > 0:
-            tv_tx = Transaction(
-                world_id=world_id,
-                team_id=current_team_id,
-                team_name=team.name,
-                type="credit",
-                category="tv_rights",
-                description=f"Cota de TV - {now.strftime('%b/%Y')}",
-                amount=tv_total,
-                date=now,
-                reference_type="monthly_finance",
-            )
-            await tv_tx.insert()
-
-        processed.append({
-            "team_id": current_team_id,
+        snapshot = await calculate_team_finance_snapshot(team)
+        annual_revenue = snapshot["income"] * 12
+        annual_wages = snapshot["expenses"] * 12
+        annual_net = snapshot["net"] * 12
+        projected_balance = int(team.finances.balance or 0) + annual_net
+        rows.append({
+            "team_id": str(team.id),
             "team_name": team.name,
-            "income": income,
-            "tv_rights": tv_total,
-            "expenses": expenses,
-            "player_expenses": player_expenses,
-            "signing_bonus_expenses": signing_bonus_expenses,
-            "coach_salary": coach_salary,
-            "staff_salary": staff_salary,
-            "staff_expenses": staff_expenses,
-            "net": net,
-            "new_balance": team.finances.balance,
-            "is_in_debt": team.is_in_debt,
-            "transaction_id": str(tx.id),
+            "country": team.country,
+            "division": team.division,
+            "current_balance": team.finances.balance,
+            "annual_revenue_projected": annual_revenue,
+            "annual_wages_projected": annual_wages,
+            "annual_net_projected": annual_net,
+            "projected_end_of_season_balance": projected_balance,
+            "ends_negative": projected_balance < 0,
         })
-
+    rows.sort(key=lambda r: r["projected_end_of_season_balance"])
     return {
-        "status": "SUCCESS",
-        "message": "Financas processadas considerando Treinador, Comissao e Jogadores!",
-        "processed": processed,
-        "growth": await process_monthly_growth(world_id),
-    }
-
-    summary = await build_finance_summary(req.team_id)
-    team = await Team.get(req.team_id)
-    if not team:
-        raise HTTPException(404, "Time não encontrado")
-
-    now = datetime.utcnow()
-
-    income  = summary["summary"]["receita_mensal"]
-    expenses = summary["summary"]["despesa_mensal"]
-    net     = income - expenses
-
-    team.finances.balance         += net
-    team.finances.monthly_balance  = net
-    await team.replace()
-
-    tx = Transaction(
-        team_id=req.team_id,
-        team_name=team.name,
-        type="credit" if net >= 0 else "debit",
-        category="monthly_balance",
-        description=f"Fechamento mensal — receita {income:,} / despesa {expenses:,}",
-        amount=net,
-        date=now,
-    )
-    await tx.insert()
-
-    return {
-        "team_id":       req.team_id,
-        "income":        income,
-        "expenses":      expenses,
-        "net":           net,
-        "new_balance":   team.finances.balance,
-        "transaction_id": str(tx.id),
+        "world_id": world_id,
+        "teams": rows,
+        "negative_count": sum(1 for r in rows if r["ends_negative"]),
     }
 
 

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+﻿import { useState, useRef, useEffect } from 'react'
 import { useMatchStore } from '../store'
 import { userTeamAPI, teamsAPI, leagueAPI } from '../services/api'
 import {
@@ -47,13 +47,15 @@ const POSITION_ROLES = {
 
 const ROLE_LABELS = {
   traditional_keeper: 'Goleiro Tradicional', distributor: 'Goleiro Distribuidor',
-  stopper: 'Defensor', libero: 'Líbero',
+  stopper: 'Defensor', libero: 'Líbero', ball_playing: 'Zagueiro Construtor', no_nonsense: 'Zagueiro Linha-Dura',
+  full_back: 'Lateral', wing_back: 'Ala Lateral',
   defensive_fullback: 'Lateral Defensivo', attacking_fullback: 'Lateral Ofensivo', inverted_fullback: 'Ala Invertido',
-  defensive: 'Volante', ball_winner: 'Volante Combativo', deep_lying_playmaker: 'Armador Recuado',
+  anchor: 'Âncora', defensive: 'Volante', ball_winner: 'Volante Combativo', deep_lying_playmaker: 'Armador Recuado',
   box_to_box: 'Box to Box', ritmista: 'Meia de Ligação', advanced_playmaker: 'Meia Avançado',
-  armador_ofensivo: 'Armador Ofensivo',
+  armador_ofensivo: 'Armador Ofensivo', shadow_striker: 'Atacante Sombra',
+  winger: 'Ponta', inside_forward: 'Ponta Invertido', wide_forward: 'Ala',
   attacking: 'Attacking MF', pressing_forward: 'Pressing FW', target_man: 'Centro Avante',
-  poacher: 'Poacher', false_nine: 'Falso 9', wide_forward: 'Ala',
+  advanced_forward: 'Atacante Avançado', poacher: 'Matador', false_nine: 'Falso 9',
 }
 
 const STRATEGIES = [
@@ -235,11 +237,27 @@ function completeStartersWithBench(starters, bench, targetSize = 11) {
   return { starters: nextStarters, bench: nextBench }
 }
 
-function posColor(position, alpha = 0.92) {
-  if (position === 'GK')                     return `rgba(231,116,27,${alpha})`
-  if (['CB','LB','RB'].includes(position))   return `rgba(52,152,219,${alpha})`
-  if (['CDM','CM','CAM'].includes(position)) return `rgba(39,174,96,${alpha})`
-  return `rgba(231,76,60,${alpha})`
+function flatButtonStyle(active, extra = {}) {
+  return {
+    cursor: 'pointer', fontFamily: 'var(--font-display)', fontWeight: 700,
+    textTransform: 'uppercase', letterSpacing: '0.08em',
+    height: 32, padding: '0 10px', fontSize: 10,
+    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+    background: '#0b0b0f',
+    border: active ? '1px solid rgba(255,255,255,0.4)' : '1px solid rgba(255,255,255,0.08)',
+    borderRadius: 6,
+    color: '#ffffff',
+    ...extra,
+  }
+}
+
+function sectorColor(position) {
+  if (position === 'GK') return '#4a4266'
+  if (['CB', 'LB', 'RB'].includes(position)) return '#0f6e68'
+  if (position === 'CDM') return '#1f7a45'
+  if (['CM', 'CAM'].includes(position)) return '#1f4e8c'
+  if (['LW', 'RW', 'ST'].includes(position)) return '#7a2670'
+  return '#3a3a40'
 }
 
 function ratingColor(r) {
@@ -253,6 +271,64 @@ function staminaColor(s) {
   if (s >= 60) return '#00e676'
   if (s >= 35) return '#ffaa00'
   return '#ff4444'
+}
+
+function heartColor(s) {
+  if (s >= 70) return '#3ddc84'
+  if (s >= 40) return '#e6c84a'
+  return '#ef5350'
+}
+
+function ratingStars(value) {
+  const n = Number(value) || 0
+  if (n >= 85) return 5
+  if (n >= 80) return 4.5
+  if (n >= 76) return 4
+  if (n >= 72) return 3.5
+  if (n >= 68) return 3
+  if (n >= 64) return 2.5
+  if (n >= 60) return 2
+  return 1.5
+}
+
+function StarRating({ value, size = 11 }) {
+  const pct = (ratingStars(value) / 5) * 100
+  return (
+    <span title={String(Math.round(Number(value) || 0))} style={{ position: 'relative', display: 'inline-block', fontSize: size, lineHeight: 1, letterSpacing: 1, cursor: 'default' }}>
+      <span style={{ color: 'rgba(255,255,255,0.14)' }}>★★★★★</span>
+      <span style={{ position: 'absolute', top: 0, left: 0, overflow: 'hidden', width: `${pct}%`, whiteSpace: 'nowrap', color: '#c9a227' }}>★★★★★</span>
+    </span>
+  )
+}
+
+function HeartIcon({ value, size = 13 }) {
+  const color = heartColor(value)
+  return (
+    <svg title={`${Math.round(value)}%`} width={size} height={size} viewBox="0 0 24 24" style={{ flexShrink: 0 }}>
+      <path
+        d="M12 21s-7.5-4.6-10.2-9.3C-0.1 7.9 1.6 4 5.4 4c2.1 0 3.7 1.1 4.6 2.6C10.9 5.1 12.5 4 14.6 4c3.8 0 5.5 3.9 3.6 7.7C19.5 16.4 12 21 12 21z"
+        fill={color} stroke="rgba(0,0,0,0.35)" strokeWidth="0.5"
+      />
+    </svg>
+  )
+}
+
+function JerseyIcon({ number, isGK, size = 42 }) {
+  const fill = isGK ? '#e6c84a' : '#f2f2f4'
+  const stroke = isGK ? '#8a6d10' : '#1a1a1f'
+  const textColor = '#14141a'
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" style={{ flexShrink: 0, filter: 'drop-shadow(0 3px 6px rgba(0,0,0,0.5))' }}>
+      <path
+        d="M14 4 L19 8 L24 10 L29 8 L34 4 L44 12 L38 20 L34 17 L34 44 L14 44 L14 17 L10 20 L4 12 Z"
+        fill={fill} stroke={stroke} strokeWidth="1.4" strokeLinejoin="round"
+      />
+      <text x="24" y="31" textAnchor="middle" fontSize="15" fontWeight="900"
+        fontFamily="var(--font-display)" fill={textColor}>
+        {number}
+      </text>
+    </svg>
+  )
 }
 
 function availableRolesForPlayer(player) {
@@ -310,10 +386,10 @@ function HexRadar({ starters }) {
           const p = pt(i, R)
           return <line key={i} x1={cx} y1={cy} x2={p.x.toFixed(1)} y2={p.y.toFixed(1)} stroke="rgba(255,255,255,0.1)" strokeWidth="0.7" />
         })}
-        <polygon points={dataPoly} fill="rgba(0,230,118,0.2)" stroke="#00e676" strokeWidth="1.5" />
+        <polygon points={dataPoly} fill="rgba(59,130,246,0.2)" stroke="#3b82f6" strokeWidth="1.5" />
         {avgs.map((v, i) => {
           const p = pt(i, R * (v / 99))
-          return <circle key={i} cx={p.x.toFixed(1)} cy={p.y.toFixed(1)} r="3" fill="#00e676" />
+          return <circle key={i} cx={p.x.toFixed(1)} cy={p.y.toFixed(1)} r="3" fill="#3b82f6" />
         })}
         {RADAR_AXES.map(({ label }, i) => {
           const p = pt(i, R + 14)
@@ -471,6 +547,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
   const [subHighlightPos, setSubHighlightPos]   = useState(null)
   const [substitutedOutIds, setSubstitutedOutIds] = useState(new Set())
   const [showStrategies, setShowStrategies]     = useState(false)
+  const [lineupDirty, setLineupDirty]           = useState(false)
   const [strategy, setStrategyState]         = useState(store.selectedStrategy ?? null)
   const [showToast, setShowToast]            = useState(false)
   const toastTimer  = useRef(null)
@@ -526,32 +603,6 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
     return override ? { ...pos, x: override.x, y: override.y } : pos
   })
 
-  const connectionLines = (() => {
-    const rows = {}
-    formationPositions.forEach(pos => {
-      if (!rows[pos.rowIdx]) rows[pos.rowIdx] = []
-      rows[pos.rowIdx].push(pos)
-    })
-    const rowKeys = Object.keys(rows).map(Number).sort((a, b) => a - b)
-    const lines = []
-    rowKeys.slice(0, -1).forEach(rk => {
-      const from = rows[rk], to = rows[rk + 1]
-      if (!to) return
-      from.forEach((f, fi) => {
-        const fRatio = from.length > 1 ? fi / (from.length - 1) : 0.5
-        to.forEach((t, ti) => {
-          const tRatio = to.length > 1 ? ti / (to.length - 1) : 0.5
-          if (Math.abs(fRatio - tRatio) <= 0.4) {
-            const fp = playerXY[f.player?._id] ?? f
-            const tp = playerXY[t.player?._id] ?? t
-            lines.push({ x1: fp.x, y1: fp.y, x2: tp.x, y2: tp.y })
-          }
-        })
-      })
-    })
-    return lines
-  })()
-
   // ── Persist helper ────────────────────────────────────────────────────────
 
   function persistTactics(stratOverride, formOverride, focusOverride) {
@@ -588,6 +639,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
         starters: lineupDraftRef.current?.starters ?? starters,
         bench: lineupDraftRef.current?.bench ?? bench,
       })
+      setLineupDirty(false)
       return lineup
     }
     await teamsAPI.update(managedTeam._id, lineup, leagueContext?.saveId || 'legacy')
@@ -596,6 +648,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
       starters: lineupDraftRef.current?.starters ?? starters,
       bench: lineupDraftRef.current?.bench ?? bench,
     })
+    setLineupDirty(false)
     return lineup
   }
 
@@ -680,6 +733,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
       }))
 
       // roles are not swapped — each player keeps their own tactical_role
+      setLineupDirty(true)
 
     } else if (info.source === 'bench') {
       const benchPlayer = bench.find(p => p._id === info.id)
@@ -708,6 +762,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
         x: Math.min(Math.max(e.clientX + 12, 12), window.innerWidth - 210),
         y: Math.min(Math.max(e.clientY - 40, 12), window.innerHeight - 300),
       })
+      setLineupDirty(true)
       persistTactics()
       dragInfoRef.current = null
       return
@@ -733,6 +788,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
     ;[nextBench[draggedIdx], nextBench[targetIdx]] = [nextBench[targetIdx], nextBench[draggedIdx]]
     lineupDraftRef.current = { starters, bench: nextBench }
     setLocalBench(nextBench)
+    setLineupDirty(true)
     persistTactics()
   }
 
@@ -759,6 +815,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
     setOrderedStarters(nextStarters)
     setLocalBench(nextBench)
     setPlayerXY({})
+    setLineupDirty(true)
   }
 
   async function handleConfirmTactics() {
@@ -811,17 +868,17 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
   const outOfSquad = bench.slice(BENCH_LIMIT)
 
   const panelStyle = {
-    background: 'linear-gradient(180deg, rgba(15,24,33,0.96), rgba(10,16,24,0.88))',
+    background: '#101014',
     border: '1px solid rgba(255,255,255,0.08)',
     borderRadius: 12,
     boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.03), 0 10px 22px rgba(0,0,0,0.22)',
   }
 
   const fieldShellStyle = {
-    background: 'linear-gradient(180deg, rgba(13,30,18,1), rgba(8,19,12,1))',
-    border: '1px solid rgba(140,255,190,0.18)',
+    background: '#0b0b0f',
+    border: '1px solid rgba(255,255,255,0.1)',
     borderRadius: 14,
-    boxShadow: 'inset 0 0 32px rgba(0,0,0,0.18), 0 12px 30px rgba(0,0,0,0.26)',
+    boxShadow: 'inset 0 0 32px rgba(0,0,0,0.3), 0 12px 30px rgba(0,0,0,0.26)',
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -829,7 +886,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
   // ─────────────────────────────────────────────────────────────────────────
 
   return (
-    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-primary)', overflow: 'hidden' }}>
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-primary)' }}>
 
       {/* ══ HEADER (44px) ══════════════════════════════════════════════════ */}
       <div style={{
@@ -890,12 +947,12 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
         </div>
       </div>
 
-      {/* ══ THREE COLUMNS ══════════════════════════════════════════════════ */}
-      <div style={{ flex: 1, display: 'flex', justifyContent: 'center', padding: '10px 14px 8px', overflow: 'hidden', gap: 12, minHeight: 0 }}>
-        <div style={{ display: 'flex', width: '100%', maxWidth: 1160, gap: 12, minHeight: 0 }}>
+      {/* ══ COLUMNS ════════════════════════════════════════════════════════ */}
+      <div style={{ flex: 1, display: 'flex', justifyContent: 'center', padding: '10px 14px 24px', gap: 12 }}>
+        <div style={{ display: 'flex', width: '100%', maxWidth: 820, gap: 12 }}>
 
           {/* ── LEFT SIDEBAR (220px) ─────────────────────────────────────── */}
-          <div style={{ width: 220, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' }}>
+          <div style={{ width: 220, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
 
             <div style={{ ...panelStyle, padding: '14px 16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
@@ -904,7 +961,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                   background: 'linear-gradient(135deg, rgba(255,255,255,0.12), rgba(36,52,64,0.9))',
                   border: '1px solid rgba(255,255,255,0.08)',
                   display: 'grid', placeItems: 'center',
-                  color: '#00e676', fontFamily: 'var(--font-display)', fontWeight: 900,
+                  color: '#3b82f6', fontFamily: 'var(--font-display)', fontWeight: 900,
                   fontSize: 13,
                 }}>
                   {managedTeam?.name?.slice(0, 2)?.toUpperCase() ?? 'TM'}
@@ -919,7 +976,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                 </div>
               </div>
 
-              <div style={{ height: 1, background: 'linear-gradient(90deg, rgba(0,230,118,0.64), rgba(255,255,255,0.04))', marginBottom: 12 }} />
+              <div style={{ height: 1, background: 'linear-gradient(90deg, rgba(59,130,246,0.64), rgba(255,255,255,0.04))', marginBottom: 12 }} />
 
               <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 6 }}>
                 Formação
@@ -927,7 +984,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
               <select value={formation} onChange={e => handleFormationChange(e.target.value)} style={{
                 width: '100%', padding: '9px 12px', borderRadius: 8,
                 background: 'linear-gradient(180deg, rgba(22,32,40,1), rgba(11,16,22,1))',
-                border: '1px solid rgba(0,230,118,0.24)',
+                border: '1px solid rgba(59,130,246,0.24)',
                 color: '#ebf6ee', fontFamily: 'var(--font-display)',
                 fontSize: 15, fontWeight: 800, cursor: 'pointer', textAlign: 'center',
                 boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.02)',
@@ -961,13 +1018,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                     <button key={id} onClick={() => {
                       setMarkingStyle(id)
                       userTeamAPI.select(controlledTeamId || managedTeam?._id, strategy, formation, id, attackingFocus, leagueContext?.saveId || 'legacy').catch(console.error)
-                    }} style={{
-                      ...btnBase, flex: 1, padding: '8px 2px', fontSize: 9,
-                      background: active ? 'rgba(0,230,118,0.08)' : 'var(--bg-card)',
-                      border: active ? '1px solid rgba(0,230,118,0.4)' : '1px solid rgba(255,255,255,0.08)',
-                      borderRadius: 6,
-                      color: active ? 'var(--accent)' : 'var(--text-muted)',
-                    }}>
+                    }} style={flatButtonStyle(active, { flex: 1, padding: '0 2px', fontSize: 9 })}>
                       {label}
                     </button>
                   )
@@ -990,43 +1041,55 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                     <button key={id} onClick={() => {
                       setAttackingFocus(id)
                       persistTactics(undefined, undefined, id)
-                    }} style={{
-                      ...btnBase, padding: '8px 4px', fontSize: 9,
-                      background: active ? 'rgba(0,230,118,0.08)' : 'rgba(255,255,255,0.025)',
-                      border: active ? '1px solid rgba(0,230,118,0.4)' : '1px solid rgba(255,255,255,0.08)',
-                      borderRadius: 6,
-                      color: active ? 'var(--accent)' : 'var(--text-muted)',
-                    }}>
+                    }} style={flatButtonStyle(active, { fontSize: 9, width: '100%' })}>
                       {label}
                     </button>
                   )
                 })}
               </div>
             </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+              {isModal ? (
+                <button onClick={handleResume} style={flatButtonStyle(false, { width: '100%' })}>
+                  Retomar Jogo
+                </button>
+              ) : (
+                <button
+                  onClick={handleSimulate}
+                  disabled={leagueLoading}
+                  style={flatButtonStyle(false, {
+                    width: '100%',
+                    opacity: leagueLoading ? 0.5 : 1,
+                    cursor: leagueLoading ? 'not-allowed' : 'pointer',
+                  })}>
+                  {leagueLoading ? 'Carregando...' : 'Simular Partida'}
+                </button>
+              )}
+              <button onClick={handleConfirmTactics} style={flatButtonStyle(false, { width: '100%' })}>
+                Confirmar Táticas
+                {lineupDirty && (
+                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#ffd740', flexShrink: 0 }} />
+                )}
+              </button>
+              <button onClick={() => setShowStrategies(true)} style={flatButtonStyle(false, { width: '100%' })}>
+                Estratégias
+              </button>
+              <button onClick={handleAutoLineup} style={flatButtonStyle(false, { width: '100%' })}>
+                Auto Lineup
+              </button>
+            </div>
           </div>
 
           {/* ── CENTER — FIELD ───────────────────────────────────────────── */}
-          <div style={{ flex: 1, maxWidth: 700, display: 'flex', flexDirection: 'column', gap: 6, minHeight: 0 }}>
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, minHeight: 0 }}>
             <div style={{
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-              background: 'linear-gradient(180deg, rgba(16,24,30,0.9), rgba(10,14,18,0.9))',
-              border: '1px solid rgba(255,255,255,0.08)',
-              borderRadius: '10px 10px 0 0',
-              padding: '10px 14px',
-              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.04)',
+              width: '100%', maxWidth: 560, aspectRatio: '560 / 580',
+              position: 'relative', flexShrink: 0, ...fieldShellStyle,
             }}>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.12em' }}>
-                {managedTeam?.name ?? 'Home'}
-              </div>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: 13, color: '#00e676', letterSpacing: '0.12em', fontWeight: 900 }}>
-                {formation}
-              </div>
-            </div>
-
-            <div style={{ flex: 1, position: 'relative', maxHeight: 500, minHeight: 0, ...fieldShellStyle }}>
               <div style={{
                 position: 'absolute', inset: 0,
-                background: `repeating-linear-gradient(180deg, rgba(22,62,20,1) 0px, rgba(22,62,20,1) 30px, rgba(28,76,26,1) 30px, rgba(28,76,26,1) 60px)`,
+                background: `repeating-linear-gradient(180deg, #0b0b0f 0px, #0b0b0f 30px, #101014 30px, #101014 60px)`,
                 borderRadius: 12,
                 border: '1px solid rgba(255,255,255,0.08)',
                 boxShadow: 'inset 0 0 28px rgba(0,0,0,0.18)',
@@ -1042,30 +1105,17 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
               />
 
               {/* Padded player area */}
-              <div ref={paddedAreaRef} style={{ position: 'absolute', top: 40, left: 40, right: 40, bottom: 40 }}>
-
-                <svg viewBox="0 0 100 100" preserveAspectRatio="none"
-                  style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}>
-                  {connectionLines.map((l, i) => (
-                    <line key={i}
-                      x1={l.x1.toFixed(1)} y1={l.y1.toFixed(1)}
-                      x2={l.x2.toFixed(1)} y2={l.y2.toFixed(1)}
-                      stroke="rgba(255,255,255,0.2)" strokeWidth="1" />
-                  ))}
-                </svg>
+              <div ref={paddedAreaRef} style={{ position: 'absolute', top: 40, left: 24, right: 24, bottom: 40 }}>
 
                 {/* Player tokens */}
                 {fieldPositions.map((pos) => {
                   if (!pos.player) return null
                   const isCaptain = pos.player.is_captain
-                  const circleColor = clubPrimaryColor(managedTeam?.name)
-                  const rating  = playerRatings[pos.player.name] ?? 6.0
+                  const isGK = pos.player.position === 'GK'
                   const stamina = getStaminaAtMinute(pos.player, currentMinute, staminaSnapshots, isModal)
                   const jerseyNumber = pos.player.jersey_number || '?'
-                  const overall = formatOverall(pos.player.overall)
                   const cardStatus = playerCards[pos.player.name] ?? { yellow: 0, red: false }
                   const mismatch = getPositionMismatchSeverity(pos.player, pos.expectedPosition)
-                  const mismatchColor = mismatch === 'red' ? '#ff5f5f' : mismatch === 'yellow' ? '#ffd166' : 'rgba(255,255,255,0.9)'
 
                   return (
                     <div
@@ -1081,36 +1131,15 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                         left: `${pos.x}%`, top: `${pos.y}%`,
                         transform: 'translate(-50%, -50%)',
                         display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
+                        width: 90,
                         cursor: 'grab', userSelect: 'none', zIndex: 3,
                       }}
                     >
-                      <div style={{
-                        background: 'rgba(255,255,255,0.95)', color: '#0a0e14',
-                        borderRadius: 3, padding: '1px 5px',
-                        fontSize: 9, fontWeight: 800,
-                        fontFamily: 'var(--font-display)', letterSpacing: '0.05em',
-                        lineHeight: 1.4, boxShadow: '0 1px 4px rgba(0,0,0,0.4)',
-                      }}>
-                        {pos.player.position}
-                      </div>
-                      <div style={{
-                        width: 40, height: 40, borderRadius: '50%',
-                        background: circleColor,
-                        border: `2.5px solid ${mismatchColor}`,
-                        boxShadow: mismatch ? `0 0 0 2px ${mismatch === 'red' ? 'rgba(255,95,95,0.5)' : 'rgba(255,209,102,0.45)'}, 0 3px 12px rgba(0,0,0,0.5)` : '0 3px 12px rgba(0,0,0,0.5)',
-                        flexShrink: 0,
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        color: '#fff',
-                        fontFamily: 'var(--font-display)',
-                        fontSize: 17,
-                        fontWeight: 900,
-                        textShadow: '0 1px 4px rgba(0,0,0,0.75)',
-                        position: 'relative',
-                      }}>
-                        {jerseyNumber}
+                      <div style={{ position: 'relative' }}>
+                        <JerseyIcon number={jerseyNumber} isGK={isGK} size={28} />
                         {mismatch && (
                           <div style={{
-                            position: 'absolute', top: -6, right: -6,
+                            position: 'absolute', top: -4, right: -6,
                             width: 12, height: 12, borderRadius: '50%',
                             background: mismatch === 'red' ? '#ff5f5f' : '#ffd166',
                             border: '1px solid rgba(0,0,0,0.4)',
@@ -1122,24 +1151,30 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                             !
                           </div>
                         )}
+                        {cardStatus.yellow > 0 && (
+                          <div style={{
+                            position: 'absolute', bottom: -2, right: -6,
+                            width: 8, height: 12, borderRadius: 2,
+                            background: '#ffeb3b',
+                            border: '1px solid rgba(0,0,0,0.45)',
+                            boxShadow: '0 2px 6px rgba(0,0,0,0.5)',
+                          }} />
+                        )}
                       </div>
-                      {cardStatus.yellow > 0 && (
-                        <div style={{
-                          position: 'absolute',
-                          top: 24,
-                          right: 10,
-                          width: 9,
-                          height: 14,
-                          borderRadius: 2,
-                          background: '#ffeb3b',
-                          border: '1px solid rgba(0,0,0,0.45)',
-                          boxShadow: '0 2px 6px rgba(0,0,0,0.5)',
-                        }} />
-                      )}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <span style={{
+                          fontSize: 8, fontWeight: 700, color: '#ffffff',
+                          fontFamily: 'var(--font-display)', letterSpacing: '0.04em',
+                          lineHeight: 1.5, background: sectorColor(pos.player.position),
+                          padding: '1px 6px', borderRadius: 3,
+                        }}>
+                          {pos.player.position}
+                        </span>
+                        <StarRating value={pos.player.overall} size={8} />
+                      </div>
                       <div style={{
-                        display: 'flex', alignItems: 'center', gap: 3,
-                        background: 'rgba(0,0,0,0.6)',
-                        padding: '2px 6px', borderRadius: 4, maxWidth: 70,
+                        display: 'flex', alignItems: 'center', gap: 4, justifyContent: 'center',
+                        maxWidth: 90,
                       }}>
                         {isCaptain && (
                           <span style={{ fontSize: 9, color: '#ffd700', lineHeight: 1, flexShrink: 0 }}>★</span>
@@ -1148,35 +1183,11 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                           fontSize: 11, fontWeight: 600, color: '#ffffff',
                           fontFamily: 'var(--font-display)',
                           whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                          lineHeight: 1.3,
+                          lineHeight: 1.1,
                         }}>
                           {lastName(pos.player.name)}
                         </span>
-                      </div>
-                      <div style={{
-                        fontSize: 12, fontWeight: 800, color: '#00e676',
-                        fontFamily: 'var(--font-display)',
-                        textShadow: '0 1px 4px rgba(0,0,0,0.9)', lineHeight: 1,
-                      }}>
-                        OVR {overall}
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <div style={{
-                          width: 44, height: 3, borderRadius: 2,
-                          background: 'rgba(255,255,255,0.12)', overflow: 'hidden',
-                        }}>
-                          <div style={{
-                            width: `${stamina}%`, height: '100%',
-                            background: staminaColor(stamina), borderRadius: 2,
-                          }} />
-                        </div>
-                        <span style={{
-                          fontSize: 9, fontWeight: 700, color: staminaColor(stamina),
-                          fontFamily: 'var(--font-display)', textShadow: '0 1px 3px rgba(0,0,0,0.9)',
-                          lineHeight: 1,
-                        }}>
-                          {Math.round(stamina)}%
-                        </span>
+                        <HeartIcon value={stamina} size={10} />
                       </div>
                     </div>
                   )
@@ -1184,23 +1195,150 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
               </div>
             </div>
 
-            {outOfSquad.length > 0 && (
+            <div style={{ ...panelStyle, width: '100%', maxWidth: 560, padding: '10px 8px', flexShrink: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: subHighlightPos ? 8 : 0 }}>
+                <span style={{
+                  fontFamily: 'var(--font-display)', fontSize: 10, fontWeight: 700,
+                  letterSpacing: '0.16em', color: '#9aa0a6', textTransform: 'uppercase',
+                }}>
+                  Banco
+                </span>
+                <span style={{
+                  fontFamily: 'var(--font-display)', fontSize: 10, fontWeight: 700,
+                  color: bench.length > BENCH_LIMIT ? '#ffaa00' : '#9aa0a6',
+                }}>
+                  {matchBench.length}/{BENCH_LIMIT}
+                </span>
+              </div>
+
+              {subHighlightPos && (
+                <div style={{
+                  fontSize: 9, color: '#ffd740', fontFamily: 'var(--font-display)',
+                  letterSpacing: '0.08em', textTransform: 'uppercase',
+                  padding: '5px 8px', background: 'rgba(255,215,64,0.08)',
+                  border: '1px solid rgba(255,215,64,0.2)', borderRadius: 6, marginBottom: 8,
+                }}>
+                  Substitutos para {subHighlightPos}
+                </div>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+                {matchBench.map(player => {
+                  const stamina = getStaminaAtMinute(player, currentMinute, staminaSnapshots, isModal)
+                  const jerseyNumber = player.jersey_number || '?'
+                  const cardStatus = playerCards[player.name] ?? { yellow: 0, red: false }
+                  const isSubbedOff = substitutedOutIds.has(player._id) || substitutedOutNames.has(player.name)
+                  const compatible = !isSubbedOff && subHighlightPos
+                    ? (COMPATIBLE_POSITIONS[subHighlightPos] ?? [subHighlightPos]).includes(player.position)
+                    : false
+
+                  const baseBg     = isSubbedOff ? 'rgba(255,255,255,0.02)' : compatible ? 'rgba(255,215,64,0.07)' : '#0b0b0f'
+                  const baseBorder = isSubbedOff ? '1px solid rgba(255,255,255,0.04)' : compatible ? '1px solid rgba(255,215,64,0.35)' : '1px solid rgba(255,255,255,0.08)'
+                  return (
+                    <div
+                      key={player._id}
+                      draggable={!isSubbedOff}
+                      onDragStart={e => !isSubbedOff && handleDragStart(e, player._id, 'bench')}
+                      onDragEnd={handleDragEnd}
+                      onDragOver={handleDragOver}
+                      onDrop={e => handleDropOnBench(e, player._id)}
+                      style={{
+                        height: 32,
+                        background: baseBg,
+                        border: baseBorder,
+                        borderRadius: 6, padding: '0 4px',
+                        display: 'flex', alignItems: 'center', gap: 2,
+                        cursor: isSubbedOff ? 'not-allowed' : 'grab',
+                        opacity: isSubbedOff ? 0.38 : 1,
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <span style={{
+                        fontSize: 9, fontWeight: 900, color: compatible ? '#ffd740' : '#9aa0a6',
+                        fontFamily: 'var(--font-display)', flexShrink: 0,
+                      }}>
+                        {jerseyNumber}
+                      </span>
+                      <span style={{
+                        fontFamily: 'var(--font-display)', fontSize: 10, fontWeight: 600,
+                        color: isSubbedOff ? 'rgba(255,255,255,0.25)' : compatible ? '#ffd740' : '#e8e8ea',
+                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                        flex: 1, minWidth: 0,
+                      }}>
+                        {lastName(player.name)}
+                      </span>
+                      <span style={{
+                        fontSize: 8, color: '#ffffff', fontFamily: 'var(--font-display)', flexShrink: 0,
+                        background: sectorColor(player.position), padding: '1px 4px', borderRadius: 3,
+                      }}>{player.position}</span>
+                      <StarRating value={player.overall} size={7} />
+                      {cardStatus.yellow > 0 && !isSubbedOff && (
+                        <span style={{ width: 4, height: 7, borderRadius: 1, background: '#ffeb3b', border: '1px solid rgba(0,0,0,0.35)', flexShrink: 0 }} />
+                      )}
+                      <HeartIcon value={stamina} size={9} />
+                    </div>
+                  )
+                })}
+
+                {bench.length === 0 && (
+                  <div style={{ gridColumn: '1 / -1', color: '#9aa0a6', fontSize: 11, textAlign: 'center', padding: '10px 0' }}>
+                    Sem reservas
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {(outOfSquad.length > 0 || unavailable.length > 0) && (
               <div style={{
-                flexShrink: 0,
-                background: 'rgba(255,255,255,0.025)',
+                width: '100%', maxWidth: 560, flexShrink: 0,
+                background: '#0b0b0f',
                 border: '1px solid rgba(255,255,255,0.07)',
                 borderRadius: 8,
-                padding: '8px 10px',
+                padding: '8px 8px',
               }}>
                 <div style={{
                   fontFamily: 'var(--font-display)', fontSize: 9, fontWeight: 800,
-                  color: 'var(--text-muted)', letterSpacing: '0.14em', textTransform: 'uppercase',
+                  color: '#9aa0a6', letterSpacing: '0.14em', textTransform: 'uppercase',
                   marginBottom: 6,
                 }}>
-                  Fora da relação ({outOfSquad.length})
+                  Fora da relação ({outOfSquad.length + unavailable.length})
                 </div>
-                <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
-                  {outOfSquad.map(player => (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 3 }}>
+                  {unavailable.map(player => {
+                    const isSuspended = sentOffNames.has(player.name) || /suspen|cart/i.test(player.unavailable_reason || '')
+                    const label = isSuspended ? 'Indisponível' : 'Lesionado'
+                    return (
+                      <div
+                        key={player._id}
+                        title={player.unavailable_reason || label}
+                        style={{
+                          height: 32,
+                          border: '1px solid rgba(239,83,80,0.18)',
+                          borderRadius: 6,
+                          padding: '0 4px',
+                          background: 'rgba(239,83,80,0.05)',
+                          display: 'flex', alignItems: 'center', gap: 2,
+                          cursor: 'default',
+                          opacity: 0.75,
+                          overflow: 'hidden',
+                        }}>
+                        <span style={{
+                          fontFamily: 'var(--font-display)', fontSize: 10, color: '#e8e8ea',
+                          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                          flex: 1, minWidth: 0,
+                        }}>
+                          {lastName(player.name)}
+                        </span>
+                        <span style={{
+                          fontSize: 8, color: '#ef9a9a', fontFamily: 'var(--font-display)', flexShrink: 0,
+                          background: 'rgba(239,83,80,0.14)', padding: '1px 4px', borderRadius: 3,
+                        }}>{label}</span>
+                      </div>
+                    )
+                  })}
+                  {outOfSquad.map(player => {
+                    const stamina = getStaminaAtMinute(player, currentMinute, staminaSnapshots, isModal)
+                    return (
                     <div
                       key={player._id}
                       draggable
@@ -1210,288 +1348,36 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                       onDrop={e => handleDropOnBench(e, player._id)}
                       title="Arraste para o banco ou para um titular para colocar à disposição"
                       style={{
-                        minWidth: 92,
+                        height: 32,
                         border: '1px solid rgba(255,255,255,0.06)',
                         borderRadius: 6,
-                        padding: '6px 8px',
-                        background: 'rgba(0,0,0,0.16)',
+                        padding: '0 4px',
+                        background: 'rgba(0,0,0,0.3)',
+                        display: 'flex', alignItems: 'center', gap: 2,
                         cursor: 'grab',
+                        overflow: 'hidden',
                       }}>
-                      <div style={{
-                        fontFamily: 'var(--font-display)', fontSize: 11, color: 'var(--text-secondary)',
+                      <span style={{
+                        fontFamily: 'var(--font-display)', fontSize: 10, color: '#e8e8ea',
                         whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                        flex: 1, minWidth: 0,
                       }}>
                         {lastName(player.name)}
-                      </div>
-                      <div style={{ marginTop: 2, display: 'flex', justifyContent: 'space-between', fontSize: 9, color: 'var(--text-muted)' }}>
-                        <span>{player.position}</span>
-                        <span>{formatOverall(player.overall)}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* ── RIGHT SIDEBAR (200px) ────────────────────────────────────── */}
-          <div style={{ width: 200, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0 }}>
-
-            <div style={{ ...panelStyle, padding: '10px 12px' }}>
-              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-                <span style={{
-                  fontFamily: 'var(--font-display)', fontSize: 10, fontWeight: 700,
-                  letterSpacing: '0.16em', color: 'var(--text-muted)', textTransform: 'uppercase',
-                }}>
-                  Banco
-                </span>
-                <span style={{
-                  fontFamily: 'var(--font-display)', fontSize: 10, fontWeight: 700,
-                  color: bench.length > BENCH_LIMIT ? '#ffaa00' : 'var(--text-muted)',
-                }}>
-                  {matchBench.length}/{BENCH_LIMIT}
-                </span>
-              </div>
-            </div>
-
-            {subHighlightPos && (
-              <div style={{
-                fontSize: 9, color: '#ffd740', fontFamily: 'var(--font-display)',
-                letterSpacing: '0.08em', textTransform: 'uppercase',
-                padding: '5px 8px', background: 'rgba(255,215,64,0.08)',
-                border: '1px solid rgba(255,215,64,0.2)', borderRadius: 6,
-              }}>
-                Substitutos para {subHighlightPos}
-              </div>
-            )}
-
-            <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, minHeight: 0 }}>
-              {matchBench.map(player => {
-                const stamina = getStaminaAtMinute(player, currentMinute, staminaSnapshots, isModal)
-                const jerseyNumber = player.jersey_number || '?'
-                const overall = formatOverall(player.overall)
-                const cardStatus = playerCards[player.name] ?? { yellow: 0, red: false }
-                const isSubbedOff = substitutedOutIds.has(player._id) || substitutedOutNames.has(player.name)
-                const compatible = !isSubbedOff && subHighlightPos
-                  ? (COMPATIBLE_POSITIONS[subHighlightPos] ?? [subHighlightPos]).includes(player.position)
-                  : false
-
-                const baseBg     = isSubbedOff ? 'rgba(255,255,255,0.02)' : compatible ? 'rgba(255,215,64,0.07)' : 'linear-gradient(180deg, rgba(17,24,30,0.94), rgba(12,16,22,0.94))'
-                const baseBorder = isSubbedOff ? '1px solid rgba(255,255,255,0.04)' : compatible ? '1px solid rgba(255,215,64,0.35)' : '1px solid rgba(110,130,145,0.18)'
-                const hoverBg     = isSubbedOff ? baseBg : compatible ? 'rgba(255,215,64,0.14)' : 'linear-gradient(180deg, rgba(18,30,36,1), rgba(14,18,24,1))'
-                const hoverBorder = isSubbedOff ? 'rgba(255,255,255,0.04)' : compatible ? 'rgba(255,215,64,0.65)' : 'rgba(0,230,118,0.3)'
-                return (
-                <div
-                  key={player._id}
-                  draggable={!isSubbedOff}
-                  onDragStart={e => !isSubbedOff && handleDragStart(e, player._id, 'bench')}
-                  onDragEnd={handleDragEnd}
-                  onDragOver={handleDragOver}
-                  onDrop={e => handleDropOnBench(e, player._id)}
-                  style={{
-                    flexShrink: 0,
-                    background: baseBg,
-                    border: baseBorder,
-                    borderRadius: 10, padding: '8px 10px',
-                    display: 'flex', alignItems: 'center', gap: 8,
-                    transition: 'border-color 0.15s, background 0.15s, transform 0.15s',
-                    cursor: isSubbedOff ? 'not-allowed' : 'grab',
-                    opacity: isSubbedOff ? 0.38 : 1,
-                    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.03)',
-                  }}
-                  onMouseEnter={e => {
-                    if (isSubbedOff) return
-                    e.currentTarget.style.borderColor = hoverBorder
-                    e.currentTarget.style.background = hoverBg
-                    e.currentTarget.style.transform = 'translateY(-1px)'
-                  }}
-                  onMouseLeave={e => {
-                    if (isSubbedOff) return
-                    e.currentTarget.style.borderColor = compatible ? 'rgba(255,215,64,0.35)' : 'rgba(110,130,145,0.18)'
-                    e.currentTarget.style.background = baseBg
-                    e.currentTarget.style.transform = 'translateY(0)'
-                  }}
-                >
-                  <div style={{
-                    width: 28, height: 28, borderRadius: '50%', flexShrink: 0,
-                    background: isSubbedOff ? 'rgba(255,255,255,0.06)' : compatible ? 'rgba(255,215,64,0.2)' : clubPrimaryColor(managedTeam?.name, 0.9),
-                    border: isSubbedOff ? '1.5px solid rgba(255,255,255,0.12)' : compatible ? '1.5px solid rgba(255,215,64,0.7)' : '1.5px solid rgba(255,255,255,0.35)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontSize: 11, fontWeight: 900,
-                    color: isSubbedOff ? 'rgba(255,255,255,0.3)' : compatible ? '#ffd740' : 'rgba(255,255,255,0.95)',
-                    fontFamily: 'var(--font-display)',
-                  }}>
-                    {jerseyNumber}
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 3 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
-                        <span style={{
-                          fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 700,
-                          color: isSubbedOff ? 'rgba(255,255,255,0.25)' : compatible ? '#ffd740' : 'var(--text-primary)',
-                          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                          lineHeight: 1.3,
-                        }}>
-                          {lastName(player.name)}
-                        </span>
-                        {isSubbedOff && (
-                          <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.25)', flexShrink: 0 }}>↕</span>
-                        )}
-                        {cardStatus.yellow > 0 && !isSubbedOff && (
-                          <span style={{
-                            width: 7, height: 10, borderRadius: 1,
-                            background: '#ffeb3b', border: '1px solid rgba(0,0,0,0.35)',
-                            flexShrink: 0,
-                          }} />
-                        )}
-                      </div>
+                      </span>
                       <span style={{
-                        fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 700,
-                        color: isSubbedOff ? 'rgba(255,255,255,0.2)' : compatible ? '#ffd740' : 'var(--text-secondary)',
-                        flexShrink: 0, marginLeft: 6,
-                      }}>
-                        {overall}
-                      </span>
+                        fontSize: 8, color: '#ffffff', fontFamily: 'var(--font-display)', flexShrink: 0,
+                        background: sectorColor(player.position), padding: '1px 4px', borderRadius: 3,
+                      }}>{player.position}</span>
+                      <StarRating value={player.overall} size={7} />
+                      <HeartIcon value={stamina} size={9} />
                     </div>
-                    <div style={{ height: 3, borderRadius: 2, background: 'rgba(255,255,255,0.1)', overflow: 'hidden', marginBottom: 3 }}>
-                      <div style={{ width: `${stamina}%`, height: '100%', background: isSubbedOff ? 'rgba(255,255,255,0.15)' : staminaColor(stamina), borderRadius: 2 }} />
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontFamily: 'var(--font-display)', fontSize: 10, color: isSubbedOff ? 'rgba(255,255,255,0.2)' : compatible ? '#ffd740' : 'var(--text-secondary)', lineHeight: 1.2 }}>
-                        {player.position}
-                      </span>
-                      {isSubbedOff
-                        ? <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.2)', fontFamily: 'var(--font-display)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>saiu</span>
-                        : <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{Math.round(stamina)}%</span>
-                      }
-                    </div>
-                  </div>
+                    )
+                  })}
                 </div>
-                )
-              })}
-
-              {bench.length === 0 && (
-                <div style={{ color: 'var(--text-muted)', fontSize: 11, textAlign: 'center', padding: '24px 0' }}>
-                  Sem reservas
-                </div>
-              )}
-            </div>
-
-            {unavailable.length > 0 && (
-              <div style={{
-                background: 'rgba(239,83,80,0.08)',
-                border: '1px solid rgba(239,83,80,0.22)',
-                borderRadius: 8,
-                padding: 10,
-                flexShrink: 0,
-              }}>
-                <div style={{
-                  fontFamily: 'var(--font-display)', fontSize: 10, fontWeight: 800,
-                  color: '#ef9a9a', textTransform: 'uppercase', letterSpacing: '0.12em',
-                  marginBottom: 8,
-                }}>
-                  Indisponíveis ({unavailable.length})
-                </div>
-                {unavailable.map(player => (
-                  <div key={player._id} style={{
-                    display: 'flex', justifyContent: 'space-between', gap: 8,
-                    padding: '6px 0', borderTop: '1px solid rgba(239,83,80,0.12)',
-                  }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{
-                        fontFamily: 'var(--font-display)', fontSize: 12, color: 'var(--text-primary)',
-                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                        display: 'flex', alignItems: 'center', gap: 5,
-                      }}>
-                        <span>{lastName(player.name)}</span>
-                        {sentOffNames.has(player.name) && (
-                          <span style={{
-                            width: 7, height: 10, borderRadius: 1,
-                            background: '#ff4444', border: '1px solid rgba(0,0,0,0.45)',
-                            flexShrink: 0,
-                          }} />
-                        )}
-                      </div>
-                      <div style={{ fontSize: 10, color: '#ef9a9a', marginTop: 2 }}>
-                        {player.unavailable_reason || 'Indisponível'}
-                      </div>
-                    </div>
-                    <div style={{ fontFamily: 'var(--font-display)', fontSize: 10, color: 'var(--text-muted)', flexShrink: 0 }}>
-                      {player.position}
-                    </div>
-                  </div>
-                ))}
               </div>
             )}
           </div>
 
-        </div>
-      </div>
-
-      {/* ══ FOOTER (52px) ══════════════════════════════════════════════════ */}
-      <div style={{
-        minHeight: 44, flexShrink: 0,
-        display: 'flex', justifyContent: 'center',
-        padding: '0 14px 10px',
-        background: 'var(--bg-primary)',
-      }}>
-        <div style={{
-          width: '100%', maxWidth: 1160,
-          display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 2fr',
-          gap: 8,
-        }}>
-        <button onClick={handleConfirmTactics} style={{
-          ...btnBase, fontSize: 11, letterSpacing: '0.1em',
-          color: 'var(--text-secondary)', background: 'var(--bg-card)',
-          border: '1px solid rgba(255,255,255,0.08)', borderRadius: 7,
-          minHeight: 36,
-        }}>
-          CONFIRM
-        </button>
-
-        <button onClick={() => setShowStrategies(true)} style={{
-          ...btnBase, fontSize: 11, letterSpacing: '0.1em',
-          color: 'var(--text-secondary)', background: 'var(--bg-card)',
-          border: '1px solid rgba(255,255,255,0.08)', borderRadius: 7,
-          minHeight: 36,
-        }}>
-          STRATEGIES
-        </button>
-
-        <button onClick={handleAutoLineup} style={{
-          ...btnBase, fontSize: 11, letterSpacing: '0.1em',
-          color: 'var(--text-secondary)', background: 'var(--bg-card)',
-          border: '1px solid rgba(255,255,255,0.08)', borderRadius: 7,
-          minHeight: 36,
-        }}>
-          AUTO LINEUP
-        </button>
-
-        {isModal ? (
-          <button onClick={handleResume} style={{
-            ...btnBase, fontSize: 12, letterSpacing: '0.1em',
-            color: '#001a0d', fontWeight: 800,
-            background: 'linear-gradient(90deg, #ef9a9a, #e57373)',
-            borderRadius: 7,
-          }}>
-            ▶ RETOMAR JOGO
-          </button>
-        ) : (
-          <button
-            onClick={handleSimulate}
-            disabled={leagueLoading}
-            style={{
-              ...btnBase, flex: 2, fontSize: 13, letterSpacing: '0.1em',
-              color: '#001a0d', fontWeight: 800,
-              background: leagueLoading
-                ? '#555'
-                : 'linear-gradient(90deg, #00c853, #00e676)',
-              cursor: leagueLoading ? 'not-allowed' : 'pointer',
-              borderRadius: 7,
-            }}>
-            {leagueLoading ? 'CARREGANDO...' : 'SIMULAR PARTIDA'}
-          </button>
-        )}
         </div>
       </div>
 
@@ -1507,32 +1393,26 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
             <div style={{
               position: 'fixed', left: popoverAnchor.x, top: popoverAnchor.y,
               zIndex: 999,
-              background: '#1a2332', border: '1px solid rgba(0,230,118,0.25)',
+              background: '#101014', border: '1px solid rgba(255,255,255,0.12)',
               borderRadius: 10, padding: '12px 14px', width: 184,
               boxShadow: '0 10px 32px rgba(0,0,0,0.65)',
             }}>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 1 }}>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 700, color: '#ffffff', marginBottom: 1 }}>
                 {popoverPlayer.name}
               </div>
-              <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 10 }}>
+              <div style={{ fontSize: 10, color: '#9aa0a6', marginBottom: 10 }}>
                 {popoverPlayer.position} · {ROLE_LABELS[currentRole] ?? currentRole}
               </div>
               <div style={{ height: 1, background: 'rgba(255,255,255,0.07)', marginBottom: 8 }} />
-              <div style={{ fontSize: 8, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 6 }}>
+              <div style={{ fontSize: 8, color: '#9aa0a6', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 6 }}>
                 Função
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 {roleOptions.map(role => {
                   const isCurrent = currentRole === role
                   return (
-                    <button key={role} onClick={() => handleRoleSelect(selectedPlayerId, role)} style={{
-                      textAlign: 'left', padding: '6px 8px', borderRadius: 5,
-                      background: isCurrent ? 'rgba(0,230,118,0.12)' : 'transparent',
-                      border: isCurrent ? '1px solid rgba(0,230,118,0.3)' : '1px solid transparent',
-                      color: isCurrent ? '#00e676' : 'var(--text-secondary)',
-                      fontFamily: 'var(--font-display)', fontSize: 10, fontWeight: 600,
-                      cursor: 'pointer', letterSpacing: '0.04em',
-                    }}>
+                    <button key={role} onClick={() => handleRoleSelect(selectedPlayerId, role)}
+                      style={flatButtonStyle(isCurrent, { width: '100%', justifyContent: 'flex-start', fontSize: 10 })}>
                       {ROLE_LABELS[role] ?? role}
                     </button>
                   )
@@ -1551,7 +1431,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
           <div style={{
             position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%,-50%)',
             zIndex: 999, background: '#111820',
-            border: '1px solid rgba(0,230,118,0.2)', borderRadius: 12,
+            border: '1px solid rgba(59,130,246,0.2)', borderRadius: 12,
             padding: '22px 26px', width: 390,
             boxShadow: '0 16px 48px rgba(0,0,0,0.7)',
           }}>
@@ -1569,11 +1449,11 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                   }} style={{
                     display: 'flex', flexDirection: 'column', alignItems: 'flex-start',
                     padding: '13px 16px', borderRadius: 8, cursor: 'pointer',
-                    background: active ? 'rgba(0,230,118,0.1)' : 'var(--bg-card)',
-                    border: active ? '1px solid rgba(0,230,118,0.35)' : '1px solid rgba(255,255,255,0.07)',
+                    background: active ? 'rgba(59,130,246,0.1)' : 'var(--bg-card)',
+                    border: active ? '1px solid rgba(59,130,246,0.35)' : '1px solid rgba(255,255,255,0.07)',
                     textAlign: 'left', transition: 'background 0.15s, border-color 0.15s',
                   }}>
-                    <span style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 700, color: active ? '#00e676' : 'var(--text-primary)', letterSpacing: '0.08em' }}>
+                    <span style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 700, color: active ? '#3b82f6' : 'var(--text-primary)', letterSpacing: '0.08em' }}>
                       {s.name}
                     </span>
                     <span style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
@@ -1599,10 +1479,10 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
       {showToast && (
         <div style={{
           position: 'fixed', bottom: 66, left: '50%', transform: 'translateX(-50%)',
-          background: 'linear-gradient(90deg, #00c853, #00e676)',
-          color: '#001a0d', padding: '10px 28px', borderRadius: 8, zIndex: 1001,
+          background: 'linear-gradient(90deg, #1e3a8a, #3b82f6)',
+          color: '#ffffff', padding: '10px 28px', borderRadius: 8, zIndex: 1001,
           fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 800,
-          letterSpacing: '0.06em', boxShadow: '0 4px 20px rgba(0,230,118,0.35)',
+          letterSpacing: '0.06em', boxShadow: '0 4px 20px rgba(59,130,246,0.35)',
           pointerEvents: 'none',
         }}>
           Táticas salvas ✓

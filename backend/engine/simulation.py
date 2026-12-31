@@ -12,6 +12,8 @@ from engine.formation_templates import assign_formation_slots
 
 logger = logging.getLogger(__name__)
 
+MATCHDAY_BENCH_LIMIT = 12
+
 _simulation_rng: ContextVar[object | None] = ContextVar("simulation_rng", default=None)
 
 
@@ -613,7 +615,7 @@ async def load_starters(team):
 async def load_bench(team):
     from services.world_scope import get_in_world
     players = []
-    for pid in team.bench_ids:
+    for pid in team.bench_ids[:MATCHDAY_BENCH_LIMIT]:
         p = await get_in_world(Player, pid, team.world_id)
         if p:
             players.append(p)
@@ -674,8 +676,8 @@ async def simulate_match(home_team, away_team, match_instructions: dict | None =
 
         home_players = cached_roster(home_team.starter_ids)
         away_players = cached_roster(away_team.starter_ids)
-        home_bench = cached_roster(home_team.bench_ids)
-        away_bench = cached_roster(away_team.bench_ids)
+        home_bench = cached_roster(home_team.bench_ids[:MATCHDAY_BENCH_LIMIT])
+        away_bench = cached_roster(away_team.bench_ids[:MATCHDAY_BENCH_LIMIT])
         home_coach = cached_coaches.get(str(home_team.coach_id)) if home_team.coach_id else None
         away_coach = cached_coaches.get(str(away_team.coach_id)) if away_team.coach_id else None
     else:
@@ -713,7 +715,11 @@ async def simulate_match(home_team, away_team, match_instructions: dict | None =
         user_team = None
     else:
         from models.user_team import UserTeam
-        user_team = await UserTeam.find_one()
+        _world_id = getattr(home_team, "world_id", None) or getattr(away_team, "world_id", None)
+        user_team = (
+            await UserTeam.find_one(UserTeam.world_id == _world_id)
+            if _world_id else await UserTeam.find_one()
+        )
     player_role_overrides = instructions.get("player_roles") or {}
     if user_team:
         if str(home_team.id) == user_team.team_id:

@@ -12,6 +12,7 @@ import ManagePage     from './pages/ManagePage'
 import CreateTeamPage from './pages/CreateTeamPage'
 import EditTeamPage   from './pages/EditTeamPage'
 import LabPage        from './pages/LabPage'
+import NewGamePage    from './pages/NewGamePage'
 
 export default function App() {
   const [page, setPage]         = useState('menu')
@@ -74,5 +75,6 @@ export default function App() {
   if (page === 'create-team') return <CreateTeamPage  navigate={navigate} />
   if (page === 'edit-team')   return <EditTeamPage    navigate={navigate} teamId={navParams.teamId} worldId={navParams.worldId} />
   if (page === 'lab')         return <LabPage          navigate={navigate} />
+  if (page === 'new-game')    return <NewGamePage      navigate={navigate} />
   return <MenuPage navigate={navigate} />
 }

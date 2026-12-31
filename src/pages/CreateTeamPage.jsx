@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+﻿import { useState, useEffect } from 'react'
 import { teamsAPI } from '../services/api'
 import api from '../services/api'
 
@@ -290,9 +290,9 @@ export default function CreateTeamPage({ navigate }) {
               padding: '3px 10px', borderRadius: 4,
               fontSize: 10, fontFamily: 'var(--font-display)', fontWeight: 700,
               textTransform: 'uppercase', letterSpacing: '0.08em',
-              background: step === i+1 ? 'rgba(0,230,118,0.12)' : 'transparent',
-              border: step === i+1 ? '1px solid rgba(0,230,118,0.3)' : '1px solid transparent',
-              color: step === i+1 ? '#00e676' : step > i+1 ? 'var(--text-secondary)' : 'var(--text-muted)',
+              background: step === i+1 ? 'rgba(59,130,246,0.12)' : 'transparent',
+              border: step === i+1 ? '1px solid rgba(59,130,246,0.3)' : '1px solid transparent',
+              color: step === i+1 ? '#3b82f6' : step > i+1 ? 'var(--text-secondary)' : 'var(--text-muted)',
             }}>
               {i+1}. {s}
             </div>
@@ -316,15 +316,15 @@ export default function CreateTeamPage({ navigate }) {
         {success && (
           <div style={{
             marginBottom: 12, padding: '10px 16px', borderRadius: 8, width: '100%', maxWidth: 560, boxSizing: 'border-box',
-            background: 'rgba(0,230,118,0.1)', border: '1px solid rgba(0,230,118,0.3)',
-            color: '#00e676', fontFamily: 'var(--font-display)', fontSize: 12,
+            background: 'rgba(59,130,246,0.1)', border: '1px solid rgba(59,130,246,0.3)',
+            color: '#3b82f6', fontFamily: 'var(--font-display)', fontSize: 12,
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           }}>
             <span>{success}</span>
             <button onClick={() => navigate('manage')} style={{
               ...btnBase, fontSize: 11, padding: '4px 12px',
-              border: '1px solid rgba(0,230,118,0.4)', borderRadius: 4,
-              color: '#00e676', background: 'transparent',
+              border: '1px solid rgba(59,130,246,0.4)', borderRadius: 4,
+              color: '#3b82f6', background: 'transparent',
             }}>
               Voltar
             </button>
@@ -355,8 +355,8 @@ export default function CreateTeamPage({ navigate }) {
             </Field>
             <button onClick={toStep2} style={{
               ...btnBase, padding: '14px 0', fontSize: 13,
-              background: 'linear-gradient(90deg, #00c853, #00e676)',
-              color: '#001a0d', borderRadius: 8, marginTop: 8,
+              background: 'linear-gradient(90deg, #1e3a8a, #3b82f6)',
+              color: '#ffffff', borderRadius: 8, marginTop: 8,
             }}>
               Próximo →
             </button>
@@ -429,8 +429,8 @@ export default function CreateTeamPage({ navigate }) {
 
             <button onClick={toStep3} style={{
               ...btnBase, padding: '14px 0', fontSize: 13,
-              background: 'linear-gradient(90deg, #00c853, #00e676)',
-              color: '#001a0d', borderRadius: 8, marginTop: 4,
+              background: 'linear-gradient(90deg, #1e3a8a, #3b82f6)',
+              color: '#ffffff', borderRadius: 8, marginTop: 4,
             }}>
               Próximo →
             </button>
@@ -535,8 +535,8 @@ export default function CreateTeamPage({ navigate }) {
 
               <button onClick={addPlayer} style={{
                 ...btnBase, padding: '11px 0', fontSize: 12, borderRadius: 7, marginTop: 4,
-                background: 'rgba(0,230,118,0.1)', border: '1px solid rgba(0,230,118,0.3)',
-                color: '#00e676',
+                background: 'rgba(59,130,246,0.1)', border: '1px solid rgba(59,130,246,0.3)',
+                color: '#3b82f6',
               }}>
                 + Adicionar Jogador
               </button>
@@ -585,8 +585,8 @@ export default function CreateTeamPage({ navigate }) {
 
             <button onClick={toStep4} disabled={players.length === 0} style={{
               ...btnBase, padding: '14px 0', fontSize: 13,
-              background: players.length > 0 ? 'linear-gradient(90deg, #00c853, #00e676)' : 'rgba(255,255,255,0.06)',
-              color: players.length > 0 ? '#001a0d' : 'var(--text-muted)',
+              background: players.length > 0 ? 'linear-gradient(90deg, #1e3a8a, #3b82f6)' : 'rgba(255,255,255,0.06)',
+              color: players.length > 0 ? '#ffffff' : 'var(--text-muted)',
               borderRadius: 8, marginTop: 4, cursor: players.length > 0 ? 'pointer' : 'not-allowed',
             }}>
               Próximo → ({players.length} jogador{players.length !== 1 ? 'es' : ''})
@@ -611,7 +611,7 @@ export default function CreateTeamPage({ navigate }) {
               >
                 <div style={{
                   fontSize: 10, fontFamily: 'var(--font-display)', fontWeight: 700,
-                  color: starters.length === 11 ? '#00e676' : 'var(--text-muted)',
+                  color: starters.length === 11 ? '#3b82f6' : 'var(--text-muted)',
                   textTransform: 'uppercase', letterSpacing: '0.12em',
                   borderBottom: '1px solid rgba(255,255,255,0.07)', paddingBottom: 8,
                 }}>
@@ -634,7 +634,7 @@ export default function CreateTeamPage({ navigate }) {
                       draggable
                       onDragStart={() => onDragStart(p, 'starters')}
                       style={{
-                        background: 'var(--bg-card)', border: '1px solid rgba(0,230,118,0.2)',
+                        background: 'var(--bg-card)', border: '1px solid rgba(59,130,246,0.2)',
                         borderRadius: 7, padding: '8px 12px',
                         display: 'flex', alignItems: 'center', gap: 10, cursor: 'grab',
                       }}
@@ -717,8 +717,8 @@ export default function CreateTeamPage({ navigate }) {
 
             <button onClick={handleCreate} disabled={saving} style={{
               ...btnBase, width: '100%', padding: '16px 0', fontSize: 14,
-              background: saving ? 'rgba(255,255,255,0.06)' : 'linear-gradient(90deg, #00c853, #00e676)',
-              color: saving ? 'var(--text-muted)' : '#001a0d',
+              background: saving ? 'rgba(255,255,255,0.06)' : 'linear-gradient(90deg, #1e3a8a, #3b82f6)',
+              color: saving ? 'var(--text-muted)' : '#ffffff',
               borderRadius: 8, cursor: saving ? 'not-allowed' : 'pointer',
             }}>
               {saving ? 'Criando...' : 'Criar Time'}

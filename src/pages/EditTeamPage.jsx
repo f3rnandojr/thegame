@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+﻿import { useState, useEffect, useRef } from 'react'
 import api from '../services/api'
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -140,6 +140,8 @@ export default function EditTeamPage({ navigate, teamId, worldId = 'legacy' }) {
   const [nationalities, setNats]    = useState([])
   const [msg, setMsg]               = useState('')
   const [saving, setSaving]         = useState(false)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [deleting, setDeleting]     = useState(false)
 
   const fileInputRef = useRef(null)
 
@@ -219,6 +221,19 @@ export default function EditTeamPage({ navigate, teamId, worldId = 'legacy' }) {
       setMsg('Informações salvas!')
     } catch { setMsg('Erro ao salvar.') }
     finally { setSaving(false) }
+  }
+
+  async function handleDeleteTeam() {
+    setDeleting(true)
+    try {
+      await api.delete(`/teams/${teamId}`, { params: { world_id: worldId } })
+      navigate('manage')
+    } catch {
+      setMsg('Erro ao excluir o clube.')
+      setShowDeleteConfirm(false)
+    } finally {
+      setDeleting(false)
+    }
   }
 
   // ── Coach save ────────────────────────────────────────────────────────────
@@ -449,8 +464,8 @@ export default function EditTeamPage({ navigate, teamId, worldId = 'legacy' }) {
         ) : (
           <button onClick={() => moveToStarters(player)} style={{
             ...btnBase, padding: '4px 10px', fontSize: 10, borderRadius: 5,
-            background: 'rgba(0,230,118,0.08)', border: '1px solid rgba(0,230,118,0.25)',
-            color: '#00e676',
+            background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.25)',
+            color: '#3b82f6',
           }}>→ Titular</button>
         )}
       </div>
@@ -497,9 +512,9 @@ export default function EditTeamPage({ navigate, teamId, worldId = 'legacy' }) {
           {[['info','Informações'],['elenco','Elenco'],['coach','Treinador']].map(([id, lbl]) => (
             <button key={id} onClick={() => { setTab(id); setMsg('') }} style={{
               ...btnBase, padding: '5px 14px', fontSize: 11, borderRadius: 5,
-              background: tab === id ? 'rgba(0,230,118,0.12)' : 'transparent',
-              border: tab === id ? '1px solid rgba(0,230,118,0.3)' : '1px solid transparent',
-              color: tab === id ? '#00e676' : 'var(--text-muted)',
+              background: tab === id ? 'rgba(59,130,246,0.12)' : 'transparent',
+              border: tab === id ? '1px solid rgba(59,130,246,0.3)' : '1px solid transparent',
+              color: tab === id ? '#3b82f6' : 'var(--text-muted)',
             }}>{lbl}</button>
           ))}
         </div>
@@ -533,7 +548,7 @@ export default function EditTeamPage({ navigate, teamId, worldId = 'legacy' }) {
             <Field label="País">
               <select value={infoForm.country} onChange={e => setInfo(f => ({...f, country: e.target.value}))} style={selectStyle}>
                 <option value="">—</option>
-                {COUNTRIES.map(c => <option key={c} value={c}>{c}</option>)}
+                {(infoForm.country && !COUNTRIES.includes(infoForm.country) ? [infoForm.country, ...COUNTRIES] : COUNTRIES).map(c => <option key={c} value={c}>{c}</option>)}
               </select>
             </Field>
             <Field label="Divisão">
@@ -596,11 +611,53 @@ export default function EditTeamPage({ navigate, teamId, worldId = 'legacy' }) {
             </Field>
             <button onClick={saveInfo} disabled={saving} style={{
               ...btnBase, padding: '13px 0', fontSize: 13, borderRadius: 8, marginTop: 8,
-              background: saving ? 'rgba(255,255,255,0.06)' : 'linear-gradient(90deg, #00c853, #00e676)',
-              color: saving ? 'var(--text-muted)' : '#001a0d', cursor: saving ? 'not-allowed' : 'pointer',
+              background: saving ? 'rgba(255,255,255,0.06)' : 'linear-gradient(90deg, #1e3a8a, #3b82f6)',
+              color: saving ? 'var(--text-muted)' : '#ffffff', cursor: saving ? 'not-allowed' : 'pointer',
             }}>
               {saving ? 'Salvando...' : 'Salvar'}
             </button>
+
+            <button onClick={() => setShowDeleteConfirm(true)} disabled={deleting} style={{
+              ...btnBase, padding: '13px 0', fontSize: 13, borderRadius: 8, marginTop: 24,
+              background: 'transparent', border: '1px solid rgba(231,76,60,0.4)',
+              color: deleting ? 'var(--text-muted)' : '#ef5350', cursor: deleting ? 'not-allowed' : 'pointer',
+            }}>
+              Excluir Clube
+            </button>
+          </div>
+        )}
+
+        {showDeleteConfirm && (
+          <div style={{
+            position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100,
+          }}>
+            <div style={{
+              background: 'var(--bg-card)', border: '1px solid rgba(231,76,60,0.3)',
+              borderRadius: 10, padding: 24, maxWidth: 360, width: '90%',
+            }}>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 800, color: 'var(--text-primary)', marginBottom: 10 }}>
+                Excluir {team?.name}?
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 20, lineHeight: 1.5 }}>
+                Essa ação apaga o time, seu elenco e seu estádio diretamente do banco de dados. Não pode ser desfeita. Deseja continuar?
+              </div>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button onClick={() => setShowDeleteConfirm(false)} style={{
+                  ...btnBase, flex: 1, padding: '10px 0', fontSize: 12, borderRadius: 6,
+                  background: 'var(--bg-secondary)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)',
+                }}>
+                  Cancelar
+                </button>
+                <button onClick={handleDeleteTeam} disabled={deleting} style={{
+                  ...btnBase, flex: 1, padding: '10px 0', fontSize: 12, borderRadius: 6,
+                  background: '#ef5350', border: 'none', color: '#fff',
+                  cursor: deleting ? 'not-allowed' : 'pointer', opacity: deleting ? 0.6 : 1,
+                }}>
+                  {deleting ? 'Excluindo...' : 'Sim, excluir'}
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -633,9 +690,9 @@ export default function EditTeamPage({ navigate, teamId, worldId = 'legacy' }) {
             {/* Add player toggle */}
             <button onClick={() => setShowAdd(v => !v)} style={{
               ...btnBase, padding: '11px 20px', fontSize: 12, borderRadius: 8,
-              background: showAdd ? 'rgba(255,255,255,0.06)' : 'rgba(0,230,118,0.08)',
-              border: showAdd ? '1px solid rgba(255,255,255,0.1)' : '1px solid rgba(0,230,118,0.25)',
-              color: showAdd ? 'var(--text-muted)' : '#00e676',
+              background: showAdd ? 'rgba(255,255,255,0.06)' : 'rgba(59,130,246,0.08)',
+              border: showAdd ? '1px solid rgba(255,255,255,0.1)' : '1px solid rgba(59,130,246,0.25)',
+              color: showAdd ? 'var(--text-muted)' : '#3b82f6',
             }}>
               {showAdd ? '× Cancelar' : '+ Adicionar Jogador'}
             </button>
@@ -679,9 +736,9 @@ export default function EditTeamPage({ navigate, teamId, worldId = 'legacy' }) {
                         disabled={templateLoading}
                         style={{
                           ...btnBase, padding: '9px 10px', fontSize: 10, borderRadius: 6, whiteSpace: 'nowrap',
-                          background: templateLoading ? 'rgba(255,255,255,0.04)' : 'rgba(0,230,118,0.08)',
-                          border: '1px solid rgba(0,230,118,0.25)',
-                          color: templateLoading ? 'var(--text-muted)' : '#00e676',
+                          background: templateLoading ? 'rgba(255,255,255,0.04)' : 'rgba(59,130,246,0.08)',
+                          border: '1px solid rgba(59,130,246,0.25)',
+                          color: templateLoading ? 'var(--text-muted)' : '#3b82f6',
                           cursor: templateLoading ? 'not-allowed' : 'pointer',
                         }}
                       >{templateLoading ? '...' : 'Preset Série B'}</button>
@@ -707,8 +764,8 @@ export default function EditTeamPage({ navigate, teamId, worldId = 'legacy' }) {
                 </div>
                 <button onClick={submitAddPlayer} disabled={saving} style={{
                   ...btnBase, padding: '11px 0', fontSize: 12, borderRadius: 7, marginTop: 6,
-                  background: saving ? 'rgba(255,255,255,0.06)' : 'linear-gradient(90deg, #00c853, #00e676)',
-                  color: saving ? 'var(--text-muted)' : '#001a0d', cursor: saving ? 'not-allowed' : 'pointer',
+                  background: saving ? 'rgba(255,255,255,0.06)' : 'linear-gradient(90deg, #1e3a8a, #3b82f6)',
+                  color: saving ? 'var(--text-muted)' : '#ffffff', cursor: saving ? 'not-allowed' : 'pointer',
                 }}>
                   {saving ? 'Adicionando...' : 'Adicionar ao Banco'}
                 </button>
@@ -769,8 +826,8 @@ export default function EditTeamPage({ navigate, teamId, worldId = 'legacy' }) {
             <Slider label="Man Management" value={coachForm.man_management} onChange={v => setCoach(f => ({...f, man_management: v}))} />
             <button onClick={saveCoach} disabled={saving} style={{
               ...btnBase, padding: '13px 0', fontSize: 13, borderRadius: 8, marginTop: 14, width: '100%',
-              background: saving ? 'rgba(255,255,255,0.06)' : 'linear-gradient(90deg, #00c853, #00e676)',
-              color: saving ? 'var(--text-muted)' : '#001a0d', cursor: saving ? 'not-allowed' : 'pointer',
+              background: saving ? 'rgba(255,255,255,0.06)' : 'linear-gradient(90deg, #1e3a8a, #3b82f6)',
+              color: saving ? 'var(--text-muted)' : '#ffffff', cursor: saving ? 'not-allowed' : 'pointer',
             }}>
               {saving ? 'Salvando...' : 'Salvar Treinador'}
             </button>
@@ -786,7 +843,7 @@ export default function EditTeamPage({ navigate, teamId, worldId = 'legacy' }) {
           <div style={{
             position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%,-50%)',
             zIndex: 999, background: '#0f151e',
-            border: '1px solid rgba(0,230,118,0.2)', borderRadius: 12,
+            border: '1px solid rgba(59,130,246,0.2)', borderRadius: 12,
             width: 'min(960px, 96vw)', maxHeight: '92vh',
             display: 'flex', flexDirection: 'column',
             boxShadow: '0 24px 72px rgba(0,0,0,0.85)',
@@ -848,9 +905,9 @@ export default function EditTeamPage({ navigate, teamId, worldId = 'legacy' }) {
                       disabled={templateLoading}
                       style={{
                         ...btnBase, padding: '0 12px', fontSize: 10, borderRadius: 6, whiteSpace: 'nowrap',
-                        background: templateLoading ? 'rgba(255,255,255,0.04)' : 'rgba(0,230,118,0.08)',
-                        border: '1px solid rgba(0,230,118,0.3)',
-                        color: templateLoading ? 'var(--text-muted)' : '#00e676',
+                        background: templateLoading ? 'rgba(255,255,255,0.04)' : 'rgba(59,130,246,0.08)',
+                        border: '1px solid rgba(59,130,246,0.3)',
+                        color: templateLoading ? 'var(--text-muted)' : '#3b82f6',
                         cursor: templateLoading ? 'not-allowed' : 'pointer',
                       }}
                     >{templateLoading ? '...' : 'Auto-Preencher'}</button>
@@ -909,8 +966,8 @@ export default function EditTeamPage({ navigate, teamId, worldId = 'legacy' }) {
                   }}>Cancelar</button>
                   <button onClick={saveEditPlayer} disabled={editSaving} style={{
                     ...btnBase, flex: 2, padding: '12px 0', fontSize: 12, borderRadius: 7,
-                    background: editSaving ? 'rgba(255,255,255,0.06)' : 'linear-gradient(90deg, #00c853, #00e676)',
-                    color: editSaving ? 'var(--text-muted)' : '#001a0d',
+                    background: editSaving ? 'rgba(255,255,255,0.06)' : 'linear-gradient(90deg, #1e3a8a, #3b82f6)',
+                    color: editSaving ? 'var(--text-muted)' : '#ffffff',
                     cursor: editSaving ? 'not-allowed' : 'pointer',
                   }}>
                     {editSaving ? 'Salvando...' : 'Salvar Jogador'}

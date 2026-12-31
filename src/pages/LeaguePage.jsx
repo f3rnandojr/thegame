@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+﻿import { useEffect, useMemo, useState } from 'react'
 import api from '../services/api'
 import { gameAPI, leagueAPI, matchAPI, saveAPI, seasonAPI, teamsAPI, userTeamAPI } from '../services/api'
 import { useMatchStore } from '../store'
@@ -28,6 +28,27 @@ function dateOnly(iso) {
   if (!iso) return null
   const d = new Date(iso)
   return new Date(d.getFullYear(), d.getMonth(), d.getDate())
+}
+
+const WEEKDAYS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
+const MONTH_NAMES = [
+  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+]
+
+function dateKey(d) {
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+}
+
+function buildMonthGrid(year, month) {
+  const firstOfMonth = new Date(year, month, 1)
+  const startOffset = (firstOfMonth.getDay() + 6) % 7 // Monday-first
+  const daysInMonth = new Date(year, month + 1, 0).getDate()
+  const cells = []
+  for (let i = 0; i < startOffset; i++) cells.push(null)
+  for (let day = 1; day <= daysInMonth; day++) cells.push(new Date(year, month, day))
+  while (cells.length % 7 !== 0) cells.push(null)
+  return cells
 }
 
 function phaseLabel(phase) {
@@ -121,6 +142,17 @@ export default function LeaguePage({
   const [seasonTransitioning, setSeasonTransitioning] = useState(false)
   const [gameState, setGameState] = useState(null)
   const [advancingDay, setAdvancingDay] = useState(false)
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const d = new Date()
+    return { year: d.getFullYear(), month: d.getMonth() }
+  })
+  const [calendarUserNav, setCalendarUserNav] = useState(false)
+
+  useEffect(() => {
+    if (calendarUserNav || !gameState?.current_date) return
+    const d = new Date(gameState.current_date)
+    setCalendarMonth({ year: d.getFullYear(), month: d.getMonth() })
+  }, [gameState?.current_date, calendarUserNav])
 
   useEffect(() => {
     leagueAPI.getAll(saveId).then(r => setLeagues(r.data)).catch(() => {})
@@ -256,6 +288,10 @@ export default function LeaguePage({
     try {
       const res = await gameAPI.advanceDay(saveId)
       setGameState(res.data)
+      if (res.data?.status === 'BLOCKED') {
+        setMsg('Voce tem uma partida pendente. Jogue-a antes de avancar o dia.')
+        return
+      }
       const resolved = res.data?.resolved_transfer_proposals?.length ?? 0
       if (resolved > 0) {
         setMsg(`${resolved} nova(s) mensagem(ns) de transferencia na caixa de entrada.`)
@@ -312,9 +348,30 @@ export default function LeaguePage({
 
   function handleTabChange(id) {
     setTab(id)
-    if (id === 'results') loadScores()
+    if (id === 'results' || id === 'calendar') loadScores()
     if (id === 'standings') loadPlayerLeaders()
   }
+
+  useEffect(() => {
+    if (!selected) return
+    if (tab === 'results' || tab === 'calendar') loadScores()
+    if (tab === 'standings') loadPlayerLeaders()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, tab])
+
+  const matchesByDate = useMemo(() => {
+    const map = {}
+    if (!userTeamId) return map
+    selected?.rounds?.forEach(round => {
+      round.matches?.forEach(match => {
+        if (match.home_team_id !== userTeamId && match.away_team_id !== userTeamId) return
+        const d = dateOnly(match.scheduled_date)
+        if (!d) return
+        map[dateKey(d)] = match
+      })
+    })
+    return map
+  }, [selected, userTeamId])
 
   async function loadPlayerLeaders(league = selected) {
     const leagueId = getLeagueId(league)
@@ -462,8 +519,8 @@ export default function LeaguePage({
         gap: 10,
         padding: '11px 14px',
         borderRadius: 10,
-        background: isUser ? 'rgba(0,230,118,0.06)' : 'rgba(255,255,255,0.02)',
-        border: `1px solid ${isUser ? 'rgba(0,230,118,0.18)' : 'rgba(255,255,255,0.06)'}`,
+        background: isUser ? 'rgba(59,130,246,0.06)' : 'rgba(255,255,255,0.02)',
+        border: `1px solid ${isUser ? 'rgba(59,130,246,0.18)' : 'rgba(255,255,255,0.06)'}`,
         marginBottom: 6,
       }}>
         <span style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 700, textAlign: 'right' }}>{home}</span>
@@ -486,9 +543,9 @@ export default function LeaguePage({
             padding: '4px 8px',
             letterSpacing: '0.08em',
             borderRadius: 999,
-            color: '#00e676',
-            background: 'rgba(0,230,118,0.06)',
-            border: '1px solid rgba(0,230,118,0.2)',
+            color: '#3b82f6',
+            background: 'rgba(59,130,246,0.06)',
+            border: '1px solid rgba(59,130,246,0.2)',
           }}>
             Estatísticas
           </button>
@@ -496,8 +553,8 @@ export default function LeaguePage({
           <span style={{
             fontSize: 9,
             fontWeight: 800,
-            color: '#00e676',
-            border: '1px solid rgba(0,230,118,0.35)',
+            color: '#3b82f6',
+            border: '1px solid rgba(59,130,246,0.35)',
             borderRadius: 999,
             padding: '4px 8px',
             letterSpacing: '0.08em',
@@ -607,9 +664,9 @@ export default function LeaguePage({
                   textAlign: 'left',
                   textTransform: 'none',
                   letterSpacing: 0,
-                  background: active ? 'rgba(0,230,118,0.08)' : 'var(--bg-card)',
-                  border: `1px solid ${active ? 'rgba(0,230,118,0.28)' : 'rgba(255,255,255,0.07)'}`,
-                  color: active ? '#00e676' : 'var(--text-primary)',
+                  background: active ? 'rgba(59,130,246,0.08)' : 'var(--bg-card)',
+                  border: `1px solid ${active ? 'rgba(59,130,246,0.28)' : 'rgba(255,255,255,0.07)'}`,
+                  color: active ? '#3b82f6' : 'var(--text-primary)',
                 }}>
                   <div style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 700 }}>{league.name}</div>
                   <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>
@@ -660,31 +717,21 @@ export default function LeaguePage({
                       fontSize: 9,
                       fontWeight: 700,
                       letterSpacing: '0.1em',
-                      color: selected.status === 'active' ? '#00e676' : selected.status === 'finished' ? '#b0bec5' : '#ffca28',
+                      color: selected.status === 'active' ? '#3b82f6' : selected.status === 'finished' ? '#b0bec5' : '#ffca28',
                     }}>
                       {STATUS_LABEL[selected.status] ?? selected.status}
                     </span>
                   </div>
 
                   <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                    <div style={{
-                      padding: '5px 8px',
-                      borderRadius: 999,
-                      background: 'rgba(255,255,255,0.05)',
-                      border: '1px solid rgba(255,255,255,0.08)',
-                      fontSize: 10,
-                      color: 'var(--text-secondary)',
-                    }}>
-                      Competicao em foco
-                    </div>
                     {userStanding && (
                       <div style={{
                         padding: '5px 8px',
                         borderRadius: 999,
-                        background: 'rgba(0,230,118,0.08)',
-                        border: '1px solid rgba(0,230,118,0.2)',
+                        background: 'rgba(59,130,246,0.08)',
+                        border: '1px solid rgba(59,130,246,0.2)',
                         fontSize: 10,
-                        color: '#00e676',
+                        color: '#3b82f6',
                       }}>
                         Seu clube: {userStanding.team_name}
                       </div>
@@ -697,7 +744,7 @@ export default function LeaguePage({
                       <span>{playedRounds} / {totalRounds} rodadas</span>
                     </div>
                     <div style={{ height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
-                      <div style={{ width: `${progress}%`, height: '100%', background: 'linear-gradient(90deg, #00c853, #00e676)', borderRadius: 2, transition: 'width 0.4s' }} />
+                      <div style={{ width: `${progress}%`, height: '100%', background: 'linear-gradient(90deg, #1e3a8a, #3b82f6)', borderRadius: 2, transition: 'width 0.4s' }} />
                     </div>
                   </div>
                 </div>
@@ -722,8 +769,8 @@ export default function LeaguePage({
                             padding: '6px 10px',
                             fontSize: 10,
                             borderRadius: 6,
-                            background: active ? '#00e676' : 'transparent',
-                            color: active ? '#001a0d' : 'var(--text-muted)',
+                            background: active ? '#3b82f6' : 'transparent',
+                            color: active ? '#ffffff' : 'var(--text-muted)',
                           }}>
                             {divisionLabel(league.division)}
                           </button>
@@ -732,7 +779,7 @@ export default function LeaguePage({
                     </div>
                   )}
 
-                  {gameState && (
+                  {!embedded && gameState && (
                     <div style={{
                       minWidth: 170,
                       padding: '8px 10px',
@@ -743,7 +790,7 @@ export default function LeaguePage({
                       <div style={{
                         fontFamily: 'var(--font-display)',
                         fontSize: 10,
-                        color: gameState.current_phase === 'preseason' ? '#40c4ff' : '#00e676',
+                        color: gameState.current_phase === 'preseason' ? '#40c4ff' : '#3b82f6',
                         textTransform: 'uppercase',
                         letterSpacing: '0.1em',
                       }}>
@@ -756,30 +803,34 @@ export default function LeaguePage({
                     </div>
                   )}
 
-                  <button onClick={advanceDay} disabled={advancingDay} style={{
-                    ...btnBase,
-                    padding: '8px 14px',
-                    fontSize: 11,
-                    borderRadius: 8,
-                    background: advancingDay ? 'rgba(255,255,255,0.08)' : 'var(--bg-card)',
-                    border: '1px solid rgba(64,196,255,0.3)',
-                    color: advancingDay ? 'var(--text-muted)' : '#40c4ff',
-                    cursor: advancingDay ? 'not-allowed' : 'pointer',
-                  }}>
-                    {advancingDay ? 'Avancando...' : 'Proximo dia'}
-                  </button>
+                  {!embedded && (
+                    <button onClick={advanceDay} disabled={advancingDay} style={{
+                      ...btnBase,
+                      padding: '8px 14px',
+                      fontSize: 11,
+                      borderRadius: 8,
+                      background: advancingDay ? 'rgba(255,255,255,0.08)' : 'var(--bg-card)',
+                      border: '1px solid rgba(64,196,255,0.3)',
+                      color: advancingDay ? 'var(--text-muted)' : '#40c4ff',
+                      cursor: advancingDay ? 'not-allowed' : 'pointer',
+                    }}>
+                      {advancingDay ? 'Avancando...' : 'Proximo dia'}
+                    </button>
+                  )}
 
-                  <button onClick={() => navigate('finance')} style={{
-                    ...btnBase,
-                    padding: '8px 14px',
-                    fontSize: 11,
-                    borderRadius: 8,
-                    background: 'var(--bg-card)',
-                    border: '1px solid rgba(255,255,255,0.12)',
-                    color: 'var(--text-primary)',
-                  }}>
-                    Financas
-                  </button>
+                  {!embedded && (
+                    <button onClick={() => navigate('finance')} style={{
+                      ...btnBase,
+                      padding: '8px 14px',
+                      fontSize: 11,
+                      borderRadius: 8,
+                      background: 'var(--bg-card)',
+                      border: '1px solid rgba(255,255,255,0.12)',
+                      color: 'var(--text-primary)',
+                    }}>
+                      Financas
+                    </button>
+                  )}
 
                   {seasonComplete ? (
                     <button onClick={handleSeasonTransition} disabled={seasonTransitioning} style={{
@@ -787,93 +838,44 @@ export default function LeaguePage({
                       padding: '8px 14px',
                       fontSize: 11,
                       borderRadius: 8,
-                      background: seasonTransitioning ? 'rgba(255,255,255,0.08)' : 'linear-gradient(90deg, #00c853, #00e676)',
-                      color: seasonTransitioning ? 'var(--text-muted)' : '#001a0d',
+                      background: seasonTransitioning ? 'rgba(255,255,255,0.08)' : 'linear-gradient(90deg, #1e3a8a, #3b82f6)',
+                      color: seasonTransitioning ? 'var(--text-muted)' : '#ffffff',
                       cursor: seasonTransitioning ? 'not-allowed' : 'pointer',
                     }}>
                       {seasonTransitioning ? 'Criando...' : 'Iniciar proximo campeonato'}
                     </button>
-                  ) : (
+                  ) : (!saveId && (
                     <button onClick={openModal} style={{
                       ...btnBase,
                       padding: '8px 14px',
                       fontSize: 11,
                       borderRadius: 8,
-                      background: 'linear-gradient(90deg, #00c853, #00e676)',
-                      color: '#001a0d',
+                      background: '#1e3a8a',
+                      color: '#ffffff',
                     }}>
                       Escolher clube
                     </button>
-                  )}
+                  ))}
                 </div>
               </div>
 
-              {embedded && (
-                <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'minmax(0, 1.65fr) minmax(280px, 0.95fr)',
-                  gap: 14,
-                  marginBottom: 16,
-                }}>
-                  <Panel title="Competicao em foco" subtitle="A navegacao principal fica concentrada na liga do seu clube.">
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
-                      <div>
-                        <div style={{ color: 'var(--text-muted)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Pais</div>
-                        <div style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 800, marginTop: 4 }}>{selected.country}</div>
-                      </div>
-                      <div>
-                        <div style={{ color: 'var(--text-muted)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Divisao</div>
-                        <div style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 800, marginTop: 4 }}>{divisionLabel(selected.division)}</div>
-                      </div>
-                      <div>
-                        <div style={{ color: 'var(--text-muted)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Clubes</div>
-                        <div style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 800, marginTop: 4 }}>{selected.teams?.length ?? 0}</div>
-                      </div>
-                    </div>
-                  </Panel>
-
-                  <Panel title="Seu contexto" subtitle="Leitura rapida da situacao atual do seu clube.">
-                    <div style={{ display: 'grid', gap: 10 }}>
-                      <div>
-                        <div style={{ color: 'var(--text-muted)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Clube atual</div>
-                        <div style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 800, marginTop: 4 }}>
-                          {userStanding?.team_name ?? 'Ainda nao selecionado'}
-                        </div>
-                      </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                        <div>
-                          <div style={{ color: 'var(--text-muted)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Posicao</div>
-                          <div style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 800, marginTop: 4 }}>
-                            {userStanding ? `${standings.findIndex(row => row.team_id === userStanding.team_id) + 1}o` : '-'}
-                          </div>
-                        </div>
-                        <div>
-                          <div style={{ color: 'var(--text-muted)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Pontos</div>
-                          <div style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 800, marginTop: 4 }}>
-                            {userStanding?.points ?? 0}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </Panel>
+              {!embedded && (
+                <div style={{ display: 'flex', gap: 2 }}>
+                  {TABS.map(item => (
+                    <button key={item.id} onClick={() => handleTabChange(item.id)} style={{
+                      ...btnBase,
+                      padding: '9px 16px',
+                      fontSize: 11,
+                      borderRadius: '8px 8px 0 0',
+                      background: tab === item.id ? 'var(--bg-primary)' : 'transparent',
+                      borderTop: tab === item.id ? '2px solid #3b82f6' : '2px solid transparent',
+                      color: tab === item.id ? 'var(--text-primary)' : 'var(--text-muted)',
+                    }}>
+                      {item.label}
+                    </button>
+                  ))}
                 </div>
               )}
-
-              <div style={{ display: 'flex', gap: 2 }}>
-                {TABS.map(item => (
-                  <button key={item.id} onClick={() => handleTabChange(item.id)} style={{
-                    ...btnBase,
-                    padding: '9px 16px',
-                    fontSize: 11,
-                    borderRadius: '8px 8px 0 0',
-                    background: tab === item.id ? 'var(--bg-primary)' : 'transparent',
-                    borderTop: tab === item.id ? '2px solid #00e676' : '2px solid transparent',
-                    color: tab === item.id ? 'var(--text-primary)' : 'var(--text-muted)',
-                  }}>
-                    {item.label}
-                  </button>
-                ))}
-              </div>
             </div>
 
             {msg && (
@@ -923,8 +925,8 @@ export default function LeaguePage({
                               padding: '13px 0',
                               fontSize: 12,
                               borderRadius: 8,
-                              background: canPlayCurrentRound ? 'linear-gradient(90deg, #00c853, #00e676)' : 'rgba(255,255,255,0.06)',
-                              color: canPlayCurrentRound ? '#001a0d' : 'var(--text-muted)',
+                              background: canPlayCurrentRound ? 'linear-gradient(90deg, #1e3a8a, #3b82f6)' : 'rgba(255,255,255,0.06)',
+                              color: canPlayCurrentRound ? '#ffffff' : 'var(--text-muted)',
                               cursor: canPlayCurrentRound ? 'pointer' : 'not-allowed',
                             }}>
                               Jogar minha partida
@@ -941,7 +943,7 @@ export default function LeaguePage({
                         <div style={{ display: 'grid', gap: 10 }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
                             <span style={{ color: 'var(--text-muted)' }}>Status</span>
-                            <span style={{ fontFamily: 'var(--font-display)', color: selected.status === 'active' ? '#00e676' : 'var(--text-primary)' }}>
+                            <span style={{ fontFamily: 'var(--font-display)', color: selected.status === 'active' ? '#3b82f6' : 'var(--text-primary)' }}>
                               {STATUS_LABEL[selected.status] ?? selected.status}
                             </span>
                           </div>
@@ -955,7 +957,7 @@ export default function LeaguePage({
                           </div>
                           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
                             <span style={{ color: 'var(--text-muted)' }}>Sua partida</span>
-                            <span style={{ fontFamily: 'var(--font-display)', color: hasUnplayedUserMatch ? '#00e676' : 'var(--text-primary)' }}>
+                            <span style={{ fontFamily: 'var(--font-display)', color: hasUnplayedUserMatch ? '#3b82f6' : 'var(--text-primary)' }}>
                               {hasUnplayedUserMatch ? 'Disponivel' : 'Sem pendencia'}
                             </span>
                           </div>
@@ -977,11 +979,11 @@ export default function LeaguePage({
                                   alignItems: 'center',
                                   padding: '8px 10px',
                                   borderRadius: 8,
-                                  background: isUser ? 'rgba(0,230,118,0.08)' : 'rgba(255,255,255,0.03)',
-                                  border: `1px solid ${isUser ? 'rgba(0,230,118,0.18)' : 'rgba(255,255,255,0.04)'}`,
+                                  background: isUser ? 'rgba(59,130,246,0.08)' : 'rgba(255,255,255,0.03)',
+                                  border: `1px solid ${isUser ? 'rgba(59,130,246,0.18)' : 'rgba(255,255,255,0.04)'}`,
                                 }}>
                                   <span style={{ fontFamily: 'var(--font-display)', color: 'var(--text-muted)', textAlign: 'center' }}>{index + 1}</span>
-                                  <span style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: isUser ? 800 : 600, color: isUser ? '#00e676' : 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  <span style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: isUser ? 800 : 600, color: isUser ? '#3b82f6' : 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                     {row.team_name}
                                   </span>
                                   <span style={{ fontFamily: 'var(--font-display)', fontWeight: 900, textAlign: 'right' }}>{row.points}</span>
@@ -1011,38 +1013,143 @@ export default function LeaguePage({
                 </div>
               )}
 
-              {tab === 'calendar' && (
-                <div style={{ maxWidth: 760 }}>
-                  {selected.rounds?.map(round => (
-                    <Panel key={round.round_number} title={`Rodada ${round.round_number}`} subtitle={round.status === 'played' ? 'Concluida' : 'Agendada'}>
-                      {round.matches?.map((match, index) => {
-                        const score = matchScores[match.match_id]
-                        const home = teamName(match.home_team_id)
-                        const away = teamName(match.away_team_id)
-                        const isUser = userTeamId && (match.home_team_id === userTeamId || match.away_team_id === userTeamId)
+              {tab === 'calendar' && (() => {
+                const today = dateOnly(gameState?.current_date) ?? dateOnly(new Date().toISOString())
+                const cells = buildMonthGrid(calendarMonth.year, calendarMonth.month)
+                function shiftMonth(delta) {
+                  setCalendarUserNav(true)
+                  setCalendarMonth(prev => {
+                    const d = new Date(prev.year, prev.month + delta, 1)
+                    return { year: d.getFullYear(), month: d.getMonth() }
+                  })
+                }
+                function goToday() {
+                  setCalendarUserNav(false)
+                  const ref = gameState?.current_date ? new Date(gameState.current_date) : new Date()
+                  setCalendarMonth({ year: ref.getFullYear(), month: ref.getMonth() })
+                }
+                return (
+                  <div style={{ maxWidth: 920 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                      <button onClick={() => shiftMonth(-1)} style={{
+                        ...btnBase, width: 30, height: 30, borderRadius: 6,
+                        background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.1)',
+                        color: 'var(--text-primary)', fontSize: 13,
+                      }}>‹</button>
+                      <div style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 800, letterSpacing: '0.04em', minWidth: 170, textAlign: 'center' }}>
+                        {MONTH_NAMES[calendarMonth.month]} {calendarMonth.year}
+                      </div>
+                      <button onClick={() => shiftMonth(1)} style={{
+                        ...btnBase, width: 30, height: 30, borderRadius: 6,
+                        background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.1)',
+                        color: 'var(--text-primary)', fontSize: 13,
+                      }}>›</button>
+                      <button onClick={goToday} style={{
+                        ...btnBase, padding: '7px 14px', borderRadius: 6, fontSize: 10,
+                        background: 'var(--bg-card)', border: '1px solid rgba(59,130,246,0.35)',
+                        color: '#3b82f6',
+                      }}>
+                        Hoje
+                      </button>
+                    </div>
+
+                    {!userTeamId && (
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 10 }}>
+                        Selecione um clube para ver seus jogos no calendario.
+                      </div>
+                    )}
+
+                    <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 10 }}>
+                      Dados de treino por dia nao estao disponiveis nesta versao — o calendario mostra apenas as partidas.
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 4, marginBottom: 4 }}>
+                      {WEEKDAYS.map(wd => (
+                        <div key={wd} style={{ fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', textAlign: 'center', padding: '4px 0' }}>
+                          {wd}
+                        </div>
+                      ))}
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 4 }}>
+                      {cells.map((date, index) => {
+                        if (!date) return <div key={`empty-${index}`} style={{ minHeight: 86, borderRadius: 8, background: 'rgba(255,255,255,0.015)' }} />
+                        const match = matchesByDate[dateKey(date)]
+                        const isToday = today && date.getTime() === today.getTime()
+                        let opponentId = null, opponentRow = null, isHome = false
+                        if (match) {
+                          isHome = match.home_team_id === userTeamId
+                          opponentId = isHome ? match.away_team_id : match.home_team_id
+                          opponentRow = standings.find(row => row.team_id === opponentId) || null
+                        }
+                        const score = match ? matchScores[match.match_id] : null
                         return (
-                          <div key={`${match.home_team_id}-${match.away_team_id}-${index}`} style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            padding: '6px 10px',
+                          <div key={dateKey(date)} style={{
+                            minHeight: 86,
                             borderRadius: 8,
-                            marginBottom: 4,
-                            background: isUser ? 'rgba(0,230,118,0.05)' : 'transparent',
-                            border: `1px solid ${isUser ? 'rgba(0,230,118,0.12)' : 'transparent'}`,
+                            padding: 6,
+                            background: isToday ? 'rgba(59,130,246,0.1)' : 'rgba(255,255,255,0.02)',
+                            border: isToday ? '1px solid rgba(59,130,246,0.5)' : '1px solid rgba(255,255,255,0.06)',
+                            display: 'flex', flexDirection: 'column', gap: 4,
                           }}>
-                            <span style={{ flex: 1, fontSize: 12, color: 'var(--text-secondary)', textAlign: 'right', fontFamily: 'var(--font-display)', fontWeight: isUser ? 700 : 400 }}>{home}</span>
-                            <span style={{ width: 72, textAlign: 'center', fontSize: 12, color: match.played ? 'var(--text-primary)' : 'var(--text-muted)', fontFamily: 'var(--font-display)', fontWeight: 700 }}>
-                              {match.played ? (score ? `${score.home} - ${score.away}` : '-') : fmtDate(match.scheduled_date)}
+                            <span style={{
+                              fontFamily: 'var(--font-display)', fontSize: 11, fontWeight: isToday ? 900 : 700,
+                              color: isToday ? '#3b82f6' : 'var(--text-secondary)',
+                            }}>
+                              {date.getDate()}
                             </span>
-                            <span style={{ flex: 1, fontSize: 12, color: 'var(--text-secondary)', fontFamily: 'var(--font-display)', fontWeight: isUser ? 700 : 400 }}>{away}</span>
+
+                            {match && (
+                              <div style={{
+                                display: 'flex', flexDirection: 'column', gap: 3,
+                                padding: '4px 5px',
+                                borderRadius: 6,
+                                background: 'rgba(255,255,255,0.04)',
+                                border: '1px solid rgba(255,255,255,0.07)',
+                              }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                  {opponentRow?.logo_url ? (
+                                    <img src={opponentRow.logo_url} alt="" style={{ width: 14, height: 14, borderRadius: 3, flexShrink: 0, objectFit: 'contain' }} />
+                                  ) : (
+                                    <div style={{
+                                      width: 14, height: 14, borderRadius: 3, flexShrink: 0,
+                                      background: 'rgba(255,255,255,0.08)',
+                                      display: 'grid', placeItems: 'center',
+                                      fontSize: 7, fontWeight: 900, color: 'var(--text-muted)',
+                                    }}>
+                                      {teamName(opponentId)?.[0] ?? '?'}
+                                    </div>
+                                  )}
+                                  <span style={{
+                                    fontSize: 9, fontWeight: 800, color: isHome ? '#3b82f6' : '#f59e0b',
+                                    fontFamily: 'var(--font-display)', flexShrink: 0,
+                                  }}>
+                                    {isHome ? 'C' : 'F'}
+                                  </span>
+                                  <span style={{
+                                    fontSize: 10, color: 'var(--text-primary)', fontFamily: 'var(--font-display)',
+                                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0,
+                                  }}>
+                                    {teamName(opponentId)}
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: 9, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {selected.name}{opponentRow ? ` · ${standings.findIndex(r => r.team_id === opponentId) + 1}º` : ''}
+                                </div>
+                                {match.played && (
+                                  <div style={{ fontSize: 11, fontWeight: 900, fontFamily: 'var(--font-display)', color: 'var(--text-primary)' }}>
+                                    {score ? `${score.home} - ${score.away}` : 'Simulado'}
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
                         )
                       })}
-                    </Panel>
-                  ))}
-                </div>
-              )}
+                    </div>
+                  </div>
+                )
+              })()}
 
               {tab === 'standings' && (
                 <div style={{ maxWidth: 1180 }}>
@@ -1071,7 +1178,7 @@ export default function LeaguePage({
                                 gridTemplateColumns: '32px 1fr 36px 36px 36px 36px 46px 46px auto',
                                 padding: '9px 12px',
                                 borderBottom: '1px solid rgba(255,255,255,0.04)',
-                                background: isUser ? 'rgba(0,230,118,0.06)' : index % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)',
+                                background: isUser ? 'rgba(59,130,246,0.06)' : index % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)',
                                 borderLeft: zoneAccess ? '2px solid rgba(0,230,118,0.5)' : zoneRel ? '2px solid rgba(231,76,60,0.5)' : '2px solid transparent',
                               }}>
                                 <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>{index + 1}</span>
@@ -1084,7 +1191,7 @@ export default function LeaguePage({
                                     fontFamily: 'var(--font-display)',
                                     fontSize: 13,
                                     fontWeight: isUser ? 800 : 600,
-                                    color: isUser ? '#00e676' : 'var(--text-primary)',
+                                    color: isUser ? '#3b82f6' : 'var(--text-primary)',
                                     overflow: 'hidden',
                                     textOverflow: 'ellipsis',
                                     whiteSpace: 'nowrap',
@@ -1096,7 +1203,7 @@ export default function LeaguePage({
                                     {row.team_name}
                                   </button>
                                 ) : (
-                                  <span style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: isUser ? 800 : 600, color: isUser ? '#00e676' : 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  <span style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: isUser ? 800 : 600, color: isUser ? '#3b82f6' : 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                     {row.team_name}
                                   </span>
                                 )}
@@ -1106,7 +1213,7 @@ export default function LeaguePage({
                                 <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: row.goal_difference > 0 ? '#00e676' : row.goal_difference < 0 ? '#ef5350' : 'var(--text-secondary)', textAlign: 'center' }}>
                                   {row.goal_difference > 0 ? `+${row.goal_difference}` : row.goal_difference}
                                 </span>
-                                <span style={{ fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 900, color: isUser ? '#00e676' : 'var(--text-primary)', textAlign: 'center' }}>{row.points}</span>
+                                <span style={{ fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 900, color: isUser ? '#3b82f6' : 'var(--text-primary)', textAlign: 'center' }}>{row.points}</span>
                                 <div style={{ display: 'flex', gap: 3, alignItems: 'center', paddingLeft: 6 }}>
                                   {(row.form ?? []).map((form, innerIndex) => (
                                     <div key={innerIndex} style={{
@@ -1166,7 +1273,7 @@ export default function LeaguePage({
                                       {(player.team_name || teamName(player.current_team_id))} / {player.position || '-'}
                                     </div>
                                   </div>
-                                  <span style={{ fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 900, color: '#00e676', textAlign: 'right' }}>
+                                  <span style={{ fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 900, color: '#3b82f6', textAlign: 'right' }}>
                                     {statKey === 'rating_average' ? Number(player[statKey] ?? 0).toFixed(2) : player[statKey] ?? 0}
                                   </span>
                                 </div>
@@ -1194,7 +1301,7 @@ export default function LeaguePage({
             transform: 'translate(-50%,-50%)',
             zIndex: 1001,
             background: '#0d1721',
-            border: '1px solid rgba(0,230,118,0.25)',
+            border: '1px solid rgba(59,130,246,0.25)',
             borderRadius: 16,
             width: 'min(900px, 92vw)',
             maxHeight: '86vh',
@@ -1245,7 +1352,7 @@ export default function LeaguePage({
                             {players.map(player => (
                               <div key={`${teamId}-${player.name}`} style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 1.5fr) 52px 42px 42px 42px 42px 42px 42px', minWidth: 520, padding: '10px 12px', borderBottom: '1px solid rgba(255,255,255,0.04)', alignItems: 'center' }}>
                                 <span style={{ fontSize: 12, color: 'var(--text-primary)', fontWeight: 700 }}>{player.name}</span>
-                                <span style={{ fontSize: 12, color: '#00e676', fontFamily: 'var(--font-display)', fontWeight: 800 }}>{Number(player.rating || 0).toFixed(1)}</span>
+                                <span style={{ fontSize: 12, color: '#3b82f6', fontFamily: 'var(--font-display)', fontWeight: 800 }}>{Number(player.rating || 0).toFixed(1)}</span>
                                 <span style={{ fontSize: 12, color: 'var(--text-primary)' }}>{player.goals}</span>
                                 <span style={{ fontSize: 12, color: 'var(--text-primary)' }}>{player.assists}</span>
                                 <span style={{ fontSize: 12, color: 'var(--text-primary)' }}>{player.fouls}</span>
@@ -1276,7 +1383,7 @@ export default function LeaguePage({
             transform: 'translate(-50%,-50%)',
             zIndex: 999,
             background: '#111820',
-            border: '1px solid rgba(0,230,118,0.2)',
+            border: '1px solid rgba(59,130,246,0.2)',
             borderRadius: 12,
             padding: '22px 26px',
             width: 360,
@@ -1297,9 +1404,9 @@ export default function LeaguePage({
                   padding: '12px 16px',
                   borderRadius: 8,
                   textAlign: 'left',
-                  background: team._id === userTeamId ? 'rgba(0,230,118,0.1)' : 'var(--bg-card)',
-                  border: `1px solid ${team._id === userTeamId ? 'rgba(0,230,118,0.35)' : 'rgba(255,255,255,0.08)'}`,
-                  color: team._id === userTeamId ? '#00e676' : 'var(--text-primary)',
+                  background: team._id === userTeamId ? 'rgba(59,130,246,0.1)' : 'var(--bg-card)',
+                  border: `1px solid ${team._id === userTeamId ? 'rgba(59,130,246,0.35)' : 'rgba(255,255,255,0.08)'}`,
+                  color: team._id === userTeamId ? '#3b82f6' : 'var(--text-primary)',
                   textTransform: 'none',
                   letterSpacing: 0,
                   fontSize: 14,

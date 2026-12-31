@@ -7,6 +7,9 @@ from models.player      import Player, PlayerAttributes, Position, TacticalRole,
 from models.coach       import Coach, CoachAttributes, PlayStyle, Formation, AttackingFocus
 from models.nationality import Nationality
 from models.transaction import Transaction
+from models.stadium     import Stadium
+from models.league      import League
+from models.standings   import Standings
 from utils.tactics      import detect_formation, players_from_ids, sort_players_for_formation
 from engine.growth_engine import calc_market_value, calc_overall
 from engine.position_templates import get_position_salary_template, get_position_template
@@ -410,6 +413,28 @@ async def update_team(team_id: str, req: _TeamUpdate, world_id: str = Query("leg
     return {"ok": True, "current_formation": team.current_formation}
 
 
+@router.delete("/{team_id}")
+async def delete_team(team_id: str, world_id: str = Query("legacy")):
+    team = await get_in_world(Team, team_id, world_id)
+    if not team:
+        raise HTTPException(404, "Time não encontrado")
+
+    await Player.find(Player.team_id == team_id, Player.world_id == world_id).delete()
+    if team.stadium_id:
+        stadium = await get_in_world(Stadium, team.stadium_id, world_id)
+        if stadium:
+            await stadium.delete()
+
+    leagues = await League.find(League.world_id == world_id, League.teams == team_id).to_list()
+    for league in leagues:
+        league.teams = [tid for tid in league.teams if tid != team_id]
+        await league.replace()
+        await Standings.find(Standings.league_id == str(league.id), Standings.team_id == team_id).delete()
+
+    await team.delete()
+    return {"ok": True}
+
+
 # ── /players router ────────────────────────────────────────────────────────────
 
 player_router = APIRouter(prefix="/players", tags=["players"])
@@ -703,6 +728,37 @@ async def recalculate_all_market_values(world_id: str = Query("legacy")):
 # ── /coaches update router ─────────────────────────────────────────────────────
 
 coach_update_router = APIRouter(prefix="/coaches", tags=["coaches"])
+
+
+class _FreeCoachInput(_CoachInput):
+    reputation: int = 50
+
+
+@coach_update_router.post("/")
+async def create_free_coach(req: _FreeCoachInput, world_id: str = Query("legacy")):
+    coach = Coach(
+        world_id=world_id,
+        name=req.name,
+        nationality=req.nationality,
+        nationality_code=req.nationality_code,
+        play_style=req.play_style,
+        preferred_formation=req.preferred_formation,
+        attributes=CoachAttributes(
+            pressing=req.pressing,
+            attacking_line=req.attacking_line,
+            tempo=req.tempo,
+            width=req.width,
+            set_pieces=req.set_pieces,
+        ),
+        man_management=req.man_management,
+        marking_style=req.marking_style,
+        game_management=req.game_management,
+        attacking_focus=AttackingFocus(req.attacking_focus),
+        reputation=max(0, min(100, req.reputation)),
+        available=True,
+    )
+    await coach.insert()
+    return coach.dict()
 
 
 class _CoachUpdate(BaseModel):

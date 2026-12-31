@@ -39,6 +39,13 @@ class CoachAttributes(BaseModel):
     set_pieces:     int = Field(default=50, ge=0, le=100)
 
 
+class CoachTitle(BaseModel):
+    competition: str
+    season:      str
+    team_id:     str
+    team_name:   str
+
+
 class Coach(WorldDocument):
     world_id:            Indexed(str) = "legacy"
     name:                str
@@ -52,8 +59,11 @@ class Coach(WorldDocument):
     game_management:     str = "balanced"
     attacking_focus:     AttackingFocus = AttackingFocus.MIXED
     reputation:          int = Field(default=50, ge=0, le=100)
+    titles_won:          int = 0
+    titles:              list[CoachTitle] = Field(default_factory=list)
     is_user_manager:     bool = False
     available:           bool = False
+    unemployed_seasons:  int = 0
 
     class Settings:
         name = "coaches"
