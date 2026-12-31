@@ -1,9 +1,37 @@
-﻿import { useEffect, useMemo, useState } from 'react'
+﻿import { useEffect, useMemo, useRef, useState } from 'react'
 import api from '../services/api'
 import { gameAPI, leagueAPI, matchAPI, saveAPI, seasonAPI, teamsAPI, userTeamAPI } from '../services/api'
 import { useMatchStore } from '../store'
 
 const COUNTRIES = ['Brasil', 'Espanha', 'Inglaterra', 'Alemanha', 'Franca', 'Italia', 'Portugal']
+
+// Ligas de topo exibidas no seletor "Liga" da Classificacao/Estatisticas.
+// Apenas rotulo de exibicao: a liga real do save continua sendo a divisao 1
+// do pais correspondente.
+const BIG_LEAGUES = [
+  { country: 'Inglaterra', label: 'Premier League' },
+  { country: 'Espanha', label: 'La Liga' },
+  { country: 'Itália', label: 'Serie A' },
+  { country: 'Alemanha', label: 'Bundesliga' },
+  { country: 'França', label: 'Ligue 1' },
+  { country: 'Brasil', label: 'Brasileirao' },
+]
+
+// Rebaixamento usa a mesma regra real do jogo (season_route: relegation_slots = 2).
+const REAL_RELEGATION_SLOTS = 2
+
+// Zonas de qualificacao continental sao apenas visuais (o motor nao simula
+// Champions/Europa/Conference). Config por tamanho de liga; regra literal
+// para 10 times vem do pedido do usuario.
+function zoneConfig(teamCount) {
+  if (!teamCount || teamCount <= 0) return { champions: 0, europa: 0, conference: 0, relegation: 0 }
+  if (teamCount === 10) return { champions: 4, europa: 1, conference: 1, relegation: 2 }
+  const relegation = Math.min(REAL_RELEGATION_SLOTS, Math.max(1, teamCount - 1))
+  const champions = Math.max(1, Math.round(teamCount * 0.4))
+  const europa = teamCount > 6 ? 1 : 0
+  const conference = teamCount > 8 ? 1 : 0
+  return { champions, europa, conference, relegation }
+}
 const STATUS_LABEL = { scheduled: 'Agendado', active: 'Ativo', finished: 'Finalizado' }
 const TABS = [
   { id: 'summary', label: 'Resumo' },
@@ -147,6 +175,83 @@ export default function LeaguePage({
     return { year: d.getFullYear(), month: d.getMonth() }
   })
   const [calendarUserNav, setCalendarUserNav] = useState(false)
+
+  // Classificacao/Estatisticas: liga em visualizacao (pode ser diferente da
+  // liga principal do save) e o modo de visualizacao dentro da aba.
+  const [viewLeagueId, setViewLeagueId] = useState(null)
+  const [viewLeague, setViewLeague] = useState(null)
+  const [viewStandings, setViewStandings] = useState([])
+  const [viewMode, setViewMode] = useState('table')
+  const [viewLeaders, setViewLeaders] = useState(null)
+  const [viewLoading, setViewLoading] = useState(false)
+  const [posDeltas, setPosDeltas] = useState({})
+  const prevPosRef = useRef({})
+
+  const bigLeagueOptions = useMemo(() => {
+    return BIG_LEAGUES
+      .map(cfg => {
+        const candidates = leagues.filter(l => l.country === cfg.country && Number(l.division || 1) === 1)
+        if (candidates.length === 0) return null
+        const best = candidates.find(l => l.status === 'active') || candidates[candidates.length - 1]
+        return { ...cfg, league: best, leagueId: getLeagueId(best) }
+      })
+      .filter(Boolean)
+  }, [leagues])
+
+  useEffect(() => {
+    if (!selected) return
+    const ownTopFlight = selected.division === 1
+      ? selected
+      : leagues.find(l => l.country === selected.country && Number(l.division || 1) === 1 && String(l.season) === String(selected.season))
+        || leagues.find(l => l.country === selected.country && Number(l.division || 1) === 1)
+    const fallbackId = getLeagueId(ownTopFlight) || getLeagueId(selected)
+    setViewLeagueId(prev => prev || fallbackId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, leagues])
+
+  useEffect(() => {
+    if (tab !== 'standings' || !viewLeagueId) return
+    let cancelled = false
+    async function loadView() {
+      setViewLoading(true)
+      try {
+        const [leagueRes, standingsRes] = await Promise.all([
+          leagueAPI.getById(viewLeagueId, saveId),
+          leagueAPI.getStandings(viewLeagueId, saveId),
+        ])
+        if (cancelled) return
+        setViewLeague(leagueRes.data)
+        const rows = standingsRes.data ?? []
+        setViewStandings(rows)
+
+        const prev = prevPosRef.current[viewLeagueId] || {}
+        const deltas = {}
+        rows.forEach((row, index) => {
+          const pos = index + 1
+          if (prev[row.team_id] != null) deltas[row.team_id] = prev[row.team_id] - pos
+        })
+        setPosDeltas(deltas)
+        const nextPrev = {}
+        rows.forEach((row, index) => { nextPrev[row.team_id] = index + 1 })
+        prevPosRef.current = { ...prevPosRef.current, [viewLeagueId]: nextPrev }
+
+        if (viewMode === 'stats') {
+          const leadersRes = await leagueAPI.getPlayerLeaders(viewLeagueId, saveId).catch(() => ({ data: {} }))
+          if (cancelled) return
+          setViewLeaders(leadersRes.data)
+        }
+      } catch {
+        if (!cancelled) {
+          setViewLeague(null)
+          setViewStandings([])
+        }
+      } finally {
+        if (!cancelled) setViewLoading(false)
+      }
+    }
+    loadView()
+    return () => { cancelled = true }
+  }, [tab, viewLeagueId, viewMode, saveId])
 
   useEffect(() => {
     if (calendarUserNav || !gameState?.current_date) return
@@ -350,13 +455,11 @@ export default function LeaguePage({
     setTab(id)
     useMatchStore.getState().setLeagueReturnTab(id)
     if (id === 'results' || id === 'calendar') loadScores()
-    if (id === 'standings') loadPlayerLeaders()
   }
 
   useEffect(() => {
     if (!selected) return
     if (tab === 'results' || tab === 'calendar') loadScores()
-    if (tab === 'standings') loadPlayerLeaders()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, tab])
 
@@ -1152,141 +1255,199 @@ export default function LeaguePage({
                 )
               })()}
 
-              {tab === 'standings' && (
-                <div style={{ maxWidth: 1180 }}>
-                  <Panel title="Classificacao" subtitle="Panorama da competicao e destaques individuais.">
-                    {standings.length === 0 ? (
-                      <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>Sem classificacao disponivel.</div>
-                    ) : (
-                      <>
-                        <div style={{ border: '1px solid rgba(255,255,255,0.08)', borderRadius: 10, overflow: 'hidden' }}>
-                          <div style={{ display: 'grid', gridTemplateColumns: '32px 1fr 36px 36px 36px 36px 46px 46px auto', padding: '8px 12px', borderBottom: '1px solid rgba(255,255,255,0.07)', background: 'rgba(255,255,255,0.02)' }}>
-                            {['#', 'Equipe', 'J', 'V', 'E', 'D', 'SG', 'P', 'Forma'].map(header => (
-                              <span key={header} style={{ fontFamily: 'var(--font-display)', fontSize: 9, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', textAlign: header === 'Equipe' ? 'left' : 'center' }}>
-                                {header}
-                              </span>
-                            ))}
-                          </div>
+              {tab === 'standings' && (() => {
+                const zones = zoneConfig(viewStandings.length)
+                const relegationStart = viewStandings.length - zones.relegation
+                const conferenceStart = relegationStart - zones.conference
+                const europaStart = conferenceStart - zones.europa
+                const champStart = 0
+                function zoneColor(index) {
+                  if (index >= relegationStart) return '#ef5350'
+                  if (index >= conferenceStart) return '#ffca28'
+                  if (index >= europaStart) return '#ec4899'
+                  if (index < champStart + zones.champions) return '#3b82f6'
+                  return 'transparent'
+                }
+                const leaders = viewLeaders || {}
+                const leaderGroups = [
+                  ['Artilharia', leaders.goals ?? [], 'goals'],
+                  ['Assistencias', leaders.assists ?? [], 'assists'],
+                  ['Cartoes amarelos', leaders.yellow_cards ?? [], 'yellow_cards'],
+                  ['Mais faltas', leaders.fouls ?? [], 'fouls'],
+                  ['Passes tentados', leaders.passes_attempted ?? [], 'passes_attempted'],
+                  ['Passes concluidos', leaders.passes_completed ?? [], 'passes_completed'],
+                  ['Desarmes', leaders.tackles ?? [], 'tackles'],
+                  ['Melhor pontuacao', leaders.ratings ?? [], 'rating_average'],
+                ]
+                return (
+                  <div style={{ maxWidth: 1180 }}>
+                    <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
+                      <select value={viewLeagueId || ''} onChange={event => setViewLeagueId(event.target.value)} style={{ ...inputSel, width: 220 }}>
+                        {bigLeagueOptions.length === 0 && <option value="">Nenhuma liga disponivel</option>}
+                        {bigLeagueOptions.map(opt => (
+                          <option key={opt.leagueId} value={opt.leagueId}>{opt.label}</option>
+                        ))}
+                      </select>
 
-                          {standings.map((row, index) => {
-                            const total = standings.length
-                            const isUser = row.team_id === userTeamId
-                            const zoneAccess = index < 4
-                            const zoneRel = index >= total - 4
-                            return (
-                              <div key={`${row.team_id}-${index}`} style={{
-                                display: 'grid',
-                                gridTemplateColumns: '32px 1fr 36px 36px 36px 36px 46px 46px auto',
-                                padding: '9px 12px',
-                                borderBottom: '1px solid rgba(255,255,255,0.04)',
-                                background: isUser ? 'rgba(59,130,246,0.06)' : index % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)',
-                                borderLeft: zoneAccess ? '2px solid rgba(0,230,118,0.5)' : zoneRel ? '2px solid rgba(231,76,60,0.5)' : '2px solid transparent',
-                              }}>
-                                <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>{index + 1}</span>
-                                {onViewTeamSquad ? (
-                                  <button onClick={() => onViewTeamSquad(row.team_id, row.team_name, row.logo_url)} style={{
-                                    background: 'none',
-                                    border: 'none',
-                                    cursor: 'pointer',
-                                    padding: 0,
-                                    fontFamily: 'var(--font-display)',
-                                    fontSize: 13,
-                                    fontWeight: isUser ? 800 : 600,
-                                    color: isUser ? '#3b82f6' : 'var(--text-primary)',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                    whiteSpace: 'nowrap',
-                                    textAlign: 'left',
-                                    textDecoration: 'underline',
-                                    textDecorationStyle: 'dotted',
-                                    textUnderlineOffset: 3,
-                                  }}>
-                                    {row.team_name}
-                                  </button>
-                                ) : (
-                                  <span style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: isUser ? 800 : 600, color: isUser ? '#3b82f6' : 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                    {row.team_name}
+                      <div style={{ display: 'flex', padding: 4, borderRadius: 8, background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.1)' }}>
+                        {[['table', 'Classificacao'], ['stats', 'Estatisticas']].map(([id, label]) => (
+                          <button key={id} onClick={() => setViewMode(id)} style={{
+                            ...btnBase,
+                            padding: '7px 14px',
+                            fontSize: 11,
+                            borderRadius: 6,
+                            background: viewMode === id ? '#3b82f6' : 'transparent',
+                            color: viewMode === id ? '#ffffff' : 'var(--text-muted)',
+                          }}>
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {bigLeagueOptions.length === 0 ? (
+                      <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+                        Nenhuma das ligas de referencia (Premier League, La Liga, Serie A, Bundesliga, Ligue 1, Brasileirao) existe ou foi simulada neste save.
+                      </div>
+                    ) : viewLoading ? (
+                      <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>Carregando...</div>
+                    ) : !viewLeague ? (
+                      <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>Esta liga nao existe ou nao foi simulada neste save.</div>
+                    ) : viewMode === 'table' ? (
+                      <Panel title={viewLeague.name} subtitle={`${viewLeague.country} / Temporada ${viewLeague.season}`}>
+                        {viewStandings.length === 0 ? (
+                          <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>Sem classificacao disponivel.</div>
+                        ) : (
+                          <>
+                            <div style={{ border: '1px solid rgba(255,255,255,0.08)', borderRadius: 10, overflow: 'hidden' }}>
+                              <div style={{ display: 'grid', gridTemplateColumns: '28px 20px 1fr 36px 36px 36px 36px 46px 46px 46px auto', padding: '8px 12px', borderBottom: '1px solid rgba(255,255,255,0.07)', background: 'rgba(255,255,255,0.02)' }}>
+                                {['#', '', 'Equipe', 'J', 'V', 'E', 'D', 'GP', 'GC', 'SG', 'Pts'].map((header, i) => (
+                                  <span key={`${header}-${i}`} style={{ fontFamily: 'var(--font-display)', fontSize: 9, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', textAlign: header === 'Equipe' ? 'left' : 'center' }}>
+                                    {header}
                                   </span>
-                                )}
-                                {[row.played, row.won, row.drawn, row.lost].map((value, innerIndex) => (
-                                  <span key={innerIndex} style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: 'var(--text-secondary)', textAlign: 'center' }}>{value}</span>
                                 ))}
-                                <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: row.goal_difference > 0 ? '#00e676' : row.goal_difference < 0 ? '#ef5350' : 'var(--text-secondary)', textAlign: 'center' }}>
-                                  {row.goal_difference > 0 ? `+${row.goal_difference}` : row.goal_difference}
-                                </span>
-                                <span style={{ fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 900, color: isUser ? '#3b82f6' : 'var(--text-primary)', textAlign: 'center' }}>{row.points}</span>
-                                <div style={{ display: 'flex', gap: 3, alignItems: 'center', paddingLeft: 6 }}>
-                                  {(row.form ?? []).map((form, innerIndex) => (
-                                    <div key={innerIndex} style={{
-                                      width: 14,
-                                      height: 14,
-                                      borderRadius: 3,
-                                      background: formColor(form),
-                                      display: 'grid',
-                                      placeItems: 'center',
-                                      fontSize: 8,
-                                      fontWeight: 800,
-                                      color: '#000',
-                                    }}>{form}</div>
-                                  ))}
-                                </div>
+                                <span style={{ fontFamily: 'var(--font-display)', fontSize: 9, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', textAlign: 'center' }}>Forma</span>
                               </div>
-                            )
-                          })}
-                        </div>
 
-                        <div style={{ display: 'flex', gap: 16, marginTop: 12, fontSize: 10, color: 'var(--text-muted)' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                            <div style={{ width: 10, height: 10, borderRadius: 2, background: 'rgba(0,230,118,0.5)' }} />
-                            Zona de acesso
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                            <div style={{ width: 10, height: 10, borderRadius: 2, background: 'rgba(231,76,60,0.5)' }} />
-                            Zona de rebaixamento
-                          </div>
-                        </div>
-
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(220px, 1fr))', gap: 12, marginTop: 16 }}>
-                          {[
-                            ['Artilharia', topScorers, 'goals'],
-                            ['Assistencias', topAssists, 'assists'],
-                            ['Cartoes amarelos', topYellowCards, 'yellow_cards'],
-                            ['Mais faltas', topFouls, 'fouls'],
-                            ['Passes tentados', topPassAttempts, 'passes_attempted'],
-                            ['Passes concluidos', topPassCompleted, 'passes_completed'],
-                            ['Desarmes', topTackles, 'tackles'],
-                            ['Melhor pontuacao', topRatings, 'rating_average'],
-                          ].map(([title, rows, statKey]) => (
-                            <div key={title} style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 10, overflow: 'hidden' }}>
-                              <div style={{ padding: '11px 14px', borderBottom: '1px solid rgba(255,255,255,0.07)', fontFamily: 'var(--font-display)', fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.12em' }}>
-                                {title}
-                              </div>
-                              {rows.length === 0 ? (
-                                <div style={{ padding: 12, fontSize: 11, color: 'var(--text-muted)' }}>Sem dados ainda.</div>
-                              ) : rows.map((player, index) => (
-                                <div key={`${title}-${player.player_id ?? player.player_name}`} style={{ display: 'grid', gridTemplateColumns: '24px 1fr 40px', gap: 8, padding: '9px 14px', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
-                                  <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: 'var(--text-muted)' }}>{index + 1}</span>
-                                  <div style={{ minWidth: 0 }}>
-                                    <div style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                      {player.player_name}
-                                    </div>
-                                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
-                                      {(player.team_name || teamName(player.current_team_id))} / {player.position || '-'}
+                              {viewStandings.map((row, index) => {
+                                const isUser = row.team_id === userTeamId
+                                const delta = posDeltas[row.team_id]
+                                const isChampion = viewLeague.status === 'finished' && index === 0
+                                const isRelegated = viewLeague.status === 'finished' && index >= relegationStart
+                                return (
+                                  <div key={`${row.team_id}-${index}`} style={{
+                                    display: 'grid',
+                                    gridTemplateColumns: '28px 20px 1fr 36px 36px 36px 36px 46px 46px 46px auto',
+                                    padding: '9px 12px',
+                                    alignItems: 'center',
+                                    borderBottom: '1px solid rgba(255,255,255,0.04)',
+                                    background: isUser ? 'rgba(59,130,246,0.06)' : index % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)',
+                                    borderLeft: `3px solid ${zoneColor(index)}`,
+                                  }}>
+                                    <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>{index + 1}</span>
+                                    <span style={{ fontSize: 11, textAlign: 'center', color: delta > 0 ? '#00e676' : delta < 0 ? '#ef5350' : 'var(--text-muted)' }}>
+                                      {delta > 0 ? '▲' : delta < 0 ? '▼' : '–'}
+                                    </span>
+                                    {onViewTeamSquad ? (
+                                      <button onClick={() => onViewTeamSquad(row.team_id, row.team_name, row.logo_url)} style={{
+                                        background: 'none', border: 'none', cursor: 'pointer', padding: 0,
+                                        fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: isUser ? 800 : 600,
+                                        color: isUser ? '#3b82f6' : 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis',
+                                        whiteSpace: 'nowrap', textAlign: 'left', textDecoration: 'underline',
+                                        textDecorationStyle: 'dotted', textUnderlineOffset: 3, display: 'flex', alignItems: 'center', gap: 6,
+                                      }}>
+                                        {row.team_name}
+                                        {isChampion && <span style={{ fontSize: 9, fontWeight: 800, color: '#3b82f6', border: '1px solid rgba(59,130,246,0.4)', borderRadius: 4, padding: '1px 4px' }}>C</span>}
+                                        {isRelegated && <span style={{ fontSize: 9, fontWeight: 800, color: '#ef5350', border: '1px solid rgba(239,83,80,0.4)', borderRadius: 4, padding: '1px 4px' }}>R</span>}
+                                      </button>
+                                    ) : (
+                                      <span style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: isUser ? 800 : 600, color: isUser ? '#3b82f6' : 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 6 }}>
+                                        {row.team_name}
+                                        {isChampion && <span style={{ fontSize: 9, fontWeight: 800, color: '#3b82f6', border: '1px solid rgba(59,130,246,0.4)', borderRadius: 4, padding: '1px 4px' }}>C</span>}
+                                        {isRelegated && <span style={{ fontSize: 9, fontWeight: 800, color: '#ef5350', border: '1px solid rgba(239,83,80,0.4)', borderRadius: 4, padding: '1px 4px' }}>R</span>}
+                                      </span>
+                                    )}
+                                    {[row.played, row.won, row.drawn, row.lost].map((value, innerIndex) => (
+                                      <span key={innerIndex} style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: 'var(--text-secondary)', textAlign: 'center' }}>{value}</span>
+                                    ))}
+                                    <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: 'var(--text-secondary)', textAlign: 'center' }}>{row.goals_for}</span>
+                                    <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: 'var(--text-secondary)', textAlign: 'center' }}>{row.goals_against}</span>
+                                    <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: row.goal_difference > 0 ? '#00e676' : row.goal_difference < 0 ? '#ef5350' : 'var(--text-secondary)', textAlign: 'center' }}>
+                                      {row.goal_difference > 0 ? `+${row.goal_difference}` : row.goal_difference}
+                                    </span>
+                                    <div style={{ display: 'flex', gap: 3, alignItems: 'center', paddingLeft: 6 }}>
+                                      <span style={{ fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 900, color: isUser ? '#3b82f6' : 'var(--text-primary)', marginRight: 8 }}>{row.points}</span>
+                                      {(row.form ?? []).map((form, innerIndex) => (
+                                        <div key={innerIndex} style={{
+                                          width: 14, height: 14, borderRadius: 3, background: formColor(form),
+                                          display: 'grid', placeItems: 'center', fontSize: 8, fontWeight: 800, color: '#000',
+                                        }}>{form}</div>
+                                      ))}
                                     </div>
                                   </div>
-                                  <span style={{ fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 900, color: '#3b82f6', textAlign: 'right' }}>
-                                    {statKey === 'rating_average' ? Number(player[statKey] ?? 0).toFixed(2) : player[statKey] ?? 0}
-                                  </span>
-                                </div>
-                              ))}
+                                )
+                              })}
                             </div>
-                          ))}
-                        </div>
-                      </>
+
+                            <div style={{ display: 'flex', gap: 16, marginTop: 12, fontSize: 10, color: 'var(--text-muted)', flexWrap: 'wrap' }}>
+                              {zones.champions > 0 && (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                                  <div style={{ width: 10, height: 10, borderRadius: 2, background: '#3b82f6' }} />
+                                  Champions League
+                                </div>
+                              )}
+                              {zones.europa > 0 && (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                                  <div style={{ width: 10, height: 10, borderRadius: 2, background: '#ec4899' }} />
+                                  Europa League
+                                </div>
+                              )}
+                              {zones.conference > 0 && (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                                  <div style={{ width: 10, height: 10, borderRadius: 2, background: '#ffca28' }} />
+                                  Conference League
+                                </div>
+                              )}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                                <div style={{ width: 10, height: 10, borderRadius: 2, background: '#ef5350' }} />
+                                Rebaixamento
+                              </div>
+                            </div>
+                          </>
+                        )}
+                      </Panel>
+                    ) : (
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(220px, 1fr))', gap: 12 }}>
+                        {leaderGroups.map(([title, rows, statKey]) => (
+                          <div key={title} style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 10, overflow: 'hidden' }}>
+                            <div style={{ padding: '11px 14px', borderBottom: '1px solid rgba(255,255,255,0.07)', fontFamily: 'var(--font-display)', fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.12em' }}>
+                              {title}
+                            </div>
+                            {rows.length === 0 ? (
+                              <div style={{ padding: 12, fontSize: 11, color: 'var(--text-muted)' }}>Sem dados ainda.</div>
+                            ) : rows.map((player, index) => (
+                              <div key={`${title}-${player.player_id ?? player.player_name}`} style={{ display: 'grid', gridTemplateColumns: '24px 1fr 40px', gap: 8, padding: '9px 14px', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                                <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: 'var(--text-muted)' }}>{index + 1}</span>
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    {player.player_name}
+                                  </div>
+                                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
+                                    {(player.team_name || teamName(player.current_team_id))} / {player.position || '-'}
+                                  </div>
+                                </div>
+                                <span style={{ fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 900, color: '#3b82f6', textAlign: 'right' }}>
+                                  {statKey === 'rating_average' ? Number(player[statKey] ?? 0).toFixed(2) : player[statKey] ?? 0}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
                     )}
-                  </Panel>
-                </div>
-              )}
+                  </div>
+                )
+              })()}
             </div>
           </div>
         )}
