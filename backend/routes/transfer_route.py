@@ -2,6 +2,7 @@ import re
 from datetime import datetime
 from typing import Optional
 
+from bson import ObjectId
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
@@ -83,39 +84,86 @@ async def set_listed_for_loan(player_id: str, req: ListedForLoanRequest):
     return {"player_id": str(player.id), "listed_for_loan": player.listed_for_loan}
 
 
-async def _serialize_transfer_transactions(query: dict, limit: int):
-    txs = await Transaction.find(query).sort("-date").limit(limit).to_list()
-    result = []
+def _deal_key(tx: Transaction) -> tuple:
+    # Compra/venda e emprestimo sempre inserem duas Transaction (debito do
+    # comprador + credito do vendedor) com o mesmo reference_id (jogador) e a
+    # mesma data -- agrupa as duas pernas aqui em vez de mostra-las como dois
+    # negocios separados no historico.
+    return (tx.category, tx.reference_id, tx.date.isoformat())
+
+
+async def _serialize_transfer_transactions(query: dict, limit: int, league_team_ids=None, team_id_filter=None):
+    # Busca mais registros que o limite final porque cada negocio de compra/
+    # venda e emprestimo vira 2 linhas no banco (debito+credito) que serao
+    # agrupadas em 1; filtros por liga/clube tambem reduzem a lista depois.
+    txs = await Transaction.find(query).sort("-date").limit(max(limit * 3, 300)).to_list()
+
+    deals = {}
+    order = []
+    for tx in txs:
+        key = _deal_key(tx)
+        if key not in deals:
+            deals[key] = {"date": tx.date, "category": tx.category, "reference_id": tx.reference_id, "legs": []}
+            order.append(key)
+        deals[key]["legs"].append(tx)
+
     team_cache = {}
     player_cache = {}
-    for tx in txs:
+
+    async def team_info(team_id):
+        if not team_id:
+            return "", "", ""
+        if team_id not in team_cache:
+            team = await get_in_world(Team, team_id, query["world_id"])
+            team_cache[team_id] = (team.name, team.country or "", team.logo_url or "") if team else ("", "", "")
+        return team_cache[team_id]
+
+    result = []
+    for key in order:
+        deal = deals[key]
+        legs = deal["legs"]
+        debit = next((t for t in legs if t.type == "debit"), legs[0])
+        credit = next((t for t in legs if t.type == "credit"), None)
+
+        from_team_id = credit.team_id if credit else None
+        to_team_id = debit.team_id
+        if league_team_ids is not None and not ({from_team_id, to_team_id} & league_team_ids):
+            continue
+        if team_id_filter and team_id_filter not in (from_team_id, to_team_id):
+            continue
+
         player_name = ""
-        current_team_name = ""
-        if tx.reference_type == "player" and tx.reference_id:
-            if tx.reference_id not in player_cache:
-                player = await get_in_world(Player, tx.reference_id, tx.world_id)
-                player_cache[tx.reference_id] = player
-            player = player_cache[tx.reference_id]
+        if deal["reference_id"]:
+            if deal["reference_id"] not in player_cache:
+                player_cache[deal["reference_id"]] = await get_in_world(Player, deal["reference_id"], query["world_id"])
+            player = player_cache[deal["reference_id"]]
             if player:
                 player_name = player.name
-                if player.team_id:
-                    if player.team_id not in team_cache:
-                        team = await get_in_world(Team, player.team_id, tx.world_id)
-                        team_cache[player.team_id] = team.name if team else ""
-                    current_team_name = team_cache[player.team_id]
+
+        from_team_name, from_team_country, from_team_logo = await team_info(from_team_id)
+        to_team_name, to_team_country, to_team_logo = await team_info(to_team_id)
+
+        fee = abs(int(debit.amount or 0))
         result.append({
-            "_id": str(tx.id),
-            "type": tx.type,
-            "category": tx.category,
-            "description": tx.description,
-            "amount": tx.amount,
-            "date": tx.date.isoformat(),
-            "team_id": tx.team_id,
-            "team_name": tx.team_name,
-            "player_id": tx.reference_id,
+            "_id": str(debit.id),
+            "category": deal["category"],
+            "date": deal["date"].isoformat(),
+            "player_id": deal["reference_id"],
             "player_name": player_name,
-            "current_team_name": current_team_name,
+            "from_team_id": from_team_id,
+            "from_team_name": from_team_name,
+            "from_team_country": from_team_country,
+            "from_team_logo": from_team_logo,
+            "to_team_id": to_team_id,
+            "to_team_name": to_team_name,
+            "to_team_country": to_team_country,
+            "to_team_logo": to_team_logo,
+            "fee": fee,
+            "is_free": deal["category"] == "free_agent" and fee == 0,
+            "is_loan": deal["category"] == "loan",
         })
+        if len(result) >= limit:
+            break
     return result
 
 
@@ -259,15 +307,65 @@ async def _repair_missing_loan_history(world_id: str = "legacy"):
                 ).insert()
 
 
+TYPE_TO_CATEGORIES = {
+    "": ["transfer", "loan", "free_agent"],
+    "all": ["transfer", "loan", "free_agent"],
+    "buy_sell": ["transfer"],
+    "free_agent": ["free_agent"],
+    "loan": ["loan"],
+}
+
+
+def _season_year(season: str) -> Optional[int]:
+    season = (season or "").strip()
+    if len(season) >= 4 and season[:4].isdigit():
+        return int(season[:4])
+    return None
+
+
+@router.get("/history-filters")
+async def transfer_history_filters(world_id: str = Query("legacy"), league_id: Optional[str] = None):
+    leagues = await League.find(League.world_id == world_id).sort("country").to_list()
+    result = {
+        "leagues": [
+            {"id": str(l.id), "name": l.name, "country": l.country, "season": l.season}
+            for l in leagues
+        ],
+        "seasons": sorted({l.season for l in leagues}, reverse=True),
+        "teams": [],
+    }
+    league = next((l for l in leagues if str(l.id) == league_id), None) if league_id else None
+    if league:
+        team_oids = [ObjectId(t) for t in league.teams if ObjectId.is_valid(t)]
+        teams = await Team.find({"_id": {"$in": team_oids}, "world_id": world_id}).sort("name").to_list()
+        result["teams"] = [{"id": str(t.id), "name": t.name, "logo_url": t.logo_url} for t in teams]
+    return result
+
+
 @router.get("/history")
-async def transfer_history(team_id: Optional[str] = None, limit: int = 80, world_id: str = Query("legacy")):
+async def transfer_history(
+    team_id: Optional[str] = None,
+    league_id: Optional[str] = None,
+    season: Optional[str] = None,
+    type: Optional[str] = None,
+    limit: int = 80,
+    world_id: str = Query("legacy"),
+):
     await _repair_missing_loan_history(world_id)
-    categories = ["transfer", "loan", "free_agent"]
-    query = {"world_id": world_id, "category": {"$in": categories}}
-    if team_id:
-        query["team_id"] = team_id
+    categories = TYPE_TO_CATEGORIES.get(type or "", TYPE_TO_CATEGORIES[""])
+    query: dict = {"world_id": world_id, "category": {"$in": categories}}
+
+    year = _season_year(season) if season else None
+    if year:
+        query["date"] = {"$gte": datetime(year, 4, 1), "$lt": datetime(year + 1, 4, 1)}
+
+    league_team_ids = None
+    if league_id:
+        league = await League.get(league_id)
+        league_team_ids = set(league.teams) if league else set()
+
     max_limit = max(1, min(limit, 200))
-    return await _serialize_transfer_transactions(query, max_limit)
+    return await _serialize_transfer_transactions(query, max_limit, league_team_ids=league_team_ids, team_id_filter=team_id or None)
 
 
 def _contract_ends_this_season(player: Player) -> bool:

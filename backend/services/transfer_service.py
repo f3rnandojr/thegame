@@ -1,4 +1,4 @@
-﻿from datetime import datetime
+﻿from datetime import datetime, timedelta
 import random
 
 from models.notification import Notification
@@ -12,6 +12,18 @@ from models.user_team import UserTeam
 from models.game_state import GameState
 from services.world_scope import get_in_world
 from services.contract_rules import free_agent_offer_score, should_loan_for_low_minutes, _team_games_in_season
+
+
+async def _game_date(world_id: str) -> datetime:
+    """Data do calendario do jogo (mesma formula de routes/game_route.py
+    _game_current_date), usada nas Transaction de transferencia/emprestimo
+    em vez do horario real (datetime.utcnow()) -- ver historico de 'Realizadas'."""
+    state = await GameState.find_one(GameState.world_id == world_id)
+    if not state:
+        return datetime.utcnow()
+    season_start_date = datetime(state.current_season, 4, 1)
+    preseason_start_date = season_start_date - timedelta(days=max(0, state.preseason_days - 1))
+    return preseason_start_date + timedelta(days=max(0, state.current_day - 1))
 
 
 # --- Regras de mercado (compra/venda entre clubes de IA) ---
@@ -1042,7 +1054,7 @@ class TransferService:
             await candidate.replace()
             await candidate_seller.replace()
             await seller.replace()
-            now = datetime.utcnow()
+            now = await _game_date(world_id)
             await Transaction(
                 world_id=world_id, team_id=str(seller.id), team_name=seller.name, type="debit",
                 category="transfer", description=f"Reposicao: compra de {candidate.name}",
@@ -1077,7 +1089,7 @@ class TransferService:
             await Transaction(
                 world_id=world_id, team_id=str(seller.id), team_name=seller.name, type="debit",
                 category="free_agent", description=f"Reposicao: contrato com agente livre {chosen.name}",
-                amount=0, date=datetime.utcnow(), reference_id=str(chosen.id), reference_type="player",
+                amount=0, date=await _game_date(world_id), reference_id=str(chosen.id), reference_type="player",
             ).insert()
             return {"player_id": str(chosen.id), "name": chosen.name, "source": "agente livre"}
 
@@ -1196,7 +1208,7 @@ class TransferService:
         player.loan_end = datetime(datetime.utcnow().year, 12, 31)
         player.listed_for_loan = False
         await player.replace()
-        now = datetime.utcnow()
+        now = await _game_date(world_id)
         await Transaction(
             world_id=world_id, team_id=str(to_team.id), team_name=to_team.name,
             type="debit", category="loan", description=f"Emprestimo de {player.name}",
@@ -1244,7 +1256,7 @@ class TransferService:
             player.status = PlayerStatus.EMPRESTADO
             player.loan_end = datetime(datetime.utcnow().year, 12, 31)
             await player.replace()
-            now = datetime.utcnow()
+            now = await _game_date(proposal.world_id)
             await Transaction(
                 world_id=proposal.world_id,
                 team_id=str(to_team.id),
@@ -1324,7 +1336,7 @@ class TransferService:
             await player.replace()
             await from_team.replace()
             await to_team.replace()
-            now = datetime.utcnow()
+            now = await _game_date(proposal.world_id)
             await Transaction(
                 world_id=proposal.world_id,
                 team_id=str(to_team.id),
@@ -1394,7 +1406,7 @@ class TransferService:
                 category="free_agent",
                 description=f"Contrato com agente livre: {player.name} - luvas diluidas",
                 amount=-signing_bonus,
-                date=datetime.utcnow(),
+                date=await _game_date(proposal.world_id),
                 reference_id=str(player.id),
                 reference_type="player",
             ).insert()

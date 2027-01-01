@@ -124,6 +124,76 @@ const labelStyle = {
   display: 'block',
 }
 
+// Menu suspenso que abre ao clicar (sem o <select> nativo do navegador),
+// usado nos filtros da aba Realizadas para aproximar do layout do print.
+function Dropdown({ label, isOpen, onToggle, onClose, children }) {
+  return (
+    <div style={{ position: 'relative' }}>
+      <button
+        type="button"
+        onClick={onToggle}
+        style={{
+          ...btnBase, padding: '9px 14px', fontWeight: 700, fontSize: 12,
+          background: 'var(--bg-card)', color: 'var(--text-primary)',
+          borderColor: isOpen ? '#3b82f6' : 'rgba(255,255,255,0.12)',
+          display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap',
+        }}
+      >
+        {label}
+        <span style={{ fontSize: 9, opacity: 0.7 }}>▾</span>
+      </button>
+      {isOpen && (
+        <>
+          <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
+          <div style={{
+            position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 41,
+            background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.14)',
+            borderRadius: 6, minWidth: 200, maxHeight: 320, overflowY: 'auto',
+            boxShadow: '0 12px 32px rgba(0,0,0,0.5)', padding: 4,
+          }}>
+            {children}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function DropdownItem({ active, onClick, children }) {
+  return (
+    <div
+      onClick={onClick}
+      style={{
+        padding: '8px 12px', borderRadius: 4, cursor: 'pointer', fontSize: 13,
+        color: active ? '#3b82f6' : 'var(--text-primary)',
+        background: active ? 'rgba(59,130,246,0.1)' : 'transparent',
+        fontWeight: active ? 700 : 400,
+      }}
+      onMouseEnter={e => { if (!active) e.currentTarget.style.background = 'rgba(255,255,255,0.05)' }}
+      onMouseLeave={e => { if (!active) e.currentTarget.style.background = 'transparent' }}
+    >
+      {children}
+    </div>
+  )
+}
+
+function ClubCell({ name, logo }) {
+  if (!name) return <span>—</span>
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+      {logo ? (
+        <img src={logo} alt="" style={{ width: 18, height: 18, objectFit: 'contain', flexShrink: 0 }} />
+      ) : (
+        <span style={{
+          width: 18, height: 18, borderRadius: 4, flexShrink: 0,
+          background: 'rgba(255,255,255,0.08)', display: 'inline-block',
+        }} />
+      )}
+      <span>{name}</span>
+    </div>
+  )
+}
+
 export default function TransferSearch({ userTeamId, leagueId, worldId }) {
   const [selectedPosition, setSelectedPosition] = useState('')
   const [selectedStatus, setSelectedStatus] = useState('')
@@ -146,6 +216,15 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyLoaded, setHistoryLoaded] = useState(false)
   const [userTeamCountry, setUserTeamCountry] = useState('')
+
+  const [histLeagues, setHistLeagues] = useState([])
+  const [histSeasons, setHistSeasons] = useState([])
+  const [histTeams, setHistTeams] = useState([])
+  const [histLeagueId, setHistLeagueId] = useState('')
+  const [histTeamId, setHistTeamId] = useState('')
+  const [histSeason, setHistSeason] = useState('')
+  const [histType, setHistType] = useState('all')
+  const [openDropdown, setOpenDropdown] = useState(null)
 
   useEffect(() => {
     const id = normalizeId(userTeamId)
@@ -278,10 +357,32 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
     }
   }
 
-  async function loadHistory() {
+  async function loadHistoryFilters(selectedLeagueId) {
+    try {
+      const res = await transferAPI.historyFilters({ world_id: worldId || 'legacy', league_id: selectedLeagueId || undefined })
+      setHistLeagues(res.data?.leagues || [])
+      setHistSeasons(res.data?.seasons || [])
+      setHistTeams(res.data?.teams || [])
+      if (!histSeason && res.data?.seasons?.length) setHistSeason(res.data.seasons[0])
+      return res.data
+    } catch (err) {
+      console.error('Erro ao carregar filtros de transferencias:', err)
+      return null
+    }
+  }
+
+  async function loadHistory(overrides = {}) {
     setHistoryLoading(true)
     try {
-      const res = await transferAPI.history({ limit: 120, world_id: worldId || 'legacy' })
+      const params = {
+        limit: 120,
+        world_id: worldId || 'legacy',
+        league_id: (overrides.leagueId ?? histLeagueId) || undefined,
+        team_id: (overrides.teamId ?? histTeamId) || undefined,
+        season: (overrides.season ?? histSeason) || undefined,
+        type: (overrides.type ?? histType) || undefined,
+      }
+      const res = await transferAPI.history(params)
       setHistory(Array.isArray(res.data) ? res.data : [])
       setHistoryLoaded(true)
     } catch (err) {
@@ -292,15 +393,83 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
     }
   }
 
-  function switchView(mode) {
+  async function switchView(mode) {
     setViewMode(mode)
-    if (mode === 'history' && !historyLoaded) loadHistory()
+    if (mode === 'history' && !historyLoaded) {
+      const defaultLeagueId = normalizeId(leagueId)
+      setHistLeagueId(defaultLeagueId)
+      const filters = await loadHistoryFilters(defaultLeagueId)
+      await loadHistory({ leagueId: defaultLeagueId, season: filters?.seasons?.[0] })
+    }
   }
 
-  function formatDate(value) {
-    if (!value) return '-'
-    return new Date(value).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+  async function selectLeague(id) {
+    setHistLeagueId(id)
+    setHistTeamId('')
+    setOpenDropdown(null)
+    await loadHistoryFilters(id)
+    await loadHistory({ leagueId: id, teamId: '' })
   }
+
+  async function selectTeam(id) {
+    setHistTeamId(id)
+    setOpenDropdown(null)
+    await loadHistory({ teamId: id })
+  }
+
+  async function selectSeason(season) {
+    setHistSeason(season)
+    setOpenDropdown(null)
+    await loadHistory({ season })
+  }
+
+  async function selectType(type) {
+    setHistType(type)
+    setOpenDropdown(null)
+    await loadHistory({ type })
+  }
+
+  async function stepSeason(direction) {
+    const idx = histSeasons.indexOf(histSeason)
+    const nextIdx = idx + direction
+    if (nextIdx < 0 || nextIdx >= histSeasons.length) return
+    await selectSeason(histSeasons[nextIdx])
+  }
+
+  function formatDateDMY(value) {
+    if (!value) return '-'
+    return new Date(value).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  }
+
+  function formatFeeAbbrev(value) {
+    const v = Math.abs(Number(value || 0))
+    if (v >= 1_000_000) {
+      const m = v / 1_000_000
+      return `€${m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)}M`
+    }
+    if (v >= 1_000) return `€${Math.round(v / 1000)}K`
+    return `€${v}`
+  }
+
+  function dealFeeLabel(deal) {
+    if (deal.is_loan) return 'Empréstimo'
+    if (deal.is_free) return 'Livre'
+    return formatFeeAbbrev(deal.fee)
+  }
+
+  function initialsOf(name) {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean)
+    if (!parts.length) return '?'
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+  }
+
+  const HIST_TYPE_OPTIONS = [
+    ['all', 'Todos'],
+    ['buy_sell', 'Compras e vendas'],
+    ['free_agent', 'Jogadores livres'],
+    ['loan', 'Empréstimos'],
+  ]
 
   return (
     <div style={{ maxWidth: 1100, margin: '0 auto', padding: 24 }}>
@@ -530,55 +699,128 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
       )}
 
       {viewMode === 'history' && (
-        <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8, overflow: 'hidden' }}>
-          <div style={{ padding: '14px 16px', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ fontFamily: 'var(--font-display)', fontSize: 11, color: 'var(--text-muted)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
-              Transferências realizadas {historyLoaded ? `(${history.length})` : ''}
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Dropdown
+                label={histLeagues.find(l => l.id === histLeagueId)?.name || 'Liga'}
+                isOpen={openDropdown === 'league'}
+                onToggle={() => setOpenDropdown(openDropdown === 'league' ? null : 'league')}
+                onClose={() => setOpenDropdown(null)}
+              >
+                {histLeagues.map(l => (
+                  <DropdownItem key={l.id} active={l.id === histLeagueId} onClick={() => selectLeague(l.id)}>
+                    {l.name}
+                  </DropdownItem>
+                ))}
+              </Dropdown>
+              <Dropdown
+                label={histTeamId ? (histTeams.find(t => t.id === histTeamId)?.name || 'Clube') : 'Todos os clubes'}
+                isOpen={openDropdown === 'team'}
+                onToggle={() => setOpenDropdown(openDropdown === 'team' ? null : 'team')}
+                onClose={() => setOpenDropdown(null)}
+              >
+                <DropdownItem active={!histTeamId} onClick={() => selectTeam('')}>Todos os clubes</DropdownItem>
+                {histTeams.map(t => (
+                  <DropdownItem key={t.id} active={t.id === histTeamId} onClick={() => selectTeam(t.id)}>
+                    {t.name}
+                  </DropdownItem>
+                ))}
+              </Dropdown>
             </div>
-            <button
-              onClick={loadHistory}
-              disabled={historyLoading}
-              style={{ ...btnBase, padding: '7px 11px', background: 'transparent', color: '#40c4ff', borderColor: 'rgba(64,196,255,0.3)', fontSize: 11 }}
-            >
-              {historyLoading ? 'Atualizando...' : 'Atualizar'}
-            </button>
+
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <Dropdown
+                label={histSeason ? `Temporada ${histSeason}` : 'Temporada'}
+                isOpen={openDropdown === 'season'}
+                onToggle={() => setOpenDropdown(openDropdown === 'season' ? null : 'season')}
+                onClose={() => setOpenDropdown(null)}
+              >
+                {histSeasons.map(s => (
+                  <DropdownItem key={s} active={s === histSeason} onClick={() => selectSeason(s)}>
+                    Temporada {s}
+                  </DropdownItem>
+                ))}
+              </Dropdown>
+              <button onClick={() => stepSeason(1)} style={{ ...btnBase, padding: '8px 10px', background: 'transparent', color: 'var(--text-muted)' }}>‹</button>
+              <button onClick={() => stepSeason(-1)} style={{ ...btnBase, padding: '8px 10px', background: 'transparent', color: 'var(--text-muted)' }}>›</button>
+              <Dropdown
+                label={HIST_TYPE_OPTIONS.find(([v]) => v === histType)?.[1] || 'Todos'}
+                isOpen={openDropdown === 'type'}
+                onToggle={() => setOpenDropdown(openDropdown === 'type' ? null : 'type')}
+                onClose={() => setOpenDropdown(null)}
+              >
+                {HIST_TYPE_OPTIONS.map(([value, label]) => (
+                  <DropdownItem key={value} active={value === histType} onClick={() => selectType(value)}>
+                    {label}
+                  </DropdownItem>
+                ))}
+              </Dropdown>
+            </div>
           </div>
 
-          {historyLoading && (
-            <div style={{ padding: 34, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              Carregando transferências...
-            </div>
-          )}
+          <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8, overflow: 'hidden' }}>
+            {historyLoading && (
+              <div style={{ padding: 34, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+                Carregando transferências...
+              </div>
+            )}
 
-          {!historyLoading && history.length === 0 && (
-            <div style={{ padding: 34, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              Nenhuma transferência registrada ainda.
-            </div>
-          )}
+            {!historyLoading && history.length === 0 && (
+              <div style={{ padding: 34, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+                Nenhuma transferência encontrada com esses filtros.
+              </div>
+            )}
 
-          {!historyLoading && history.length > 0 && (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                  {['Data', 'Jogador', 'Registro', 'Clube', 'Time atual', 'Valor'].map(h => (
-                    <th key={h} style={{ padding: '10px 16px', textAlign: 'left', fontFamily: 'var(--font-display)', fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase' }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {history.map(item => (
-                  <tr key={item._id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
-                    <td style={{ padding: '11px 16px', color: 'var(--text-muted)' }}>{formatDate(item.date)}</td>
-                    <td style={{ padding: '11px 16px', fontFamily: 'var(--font-display)', fontWeight: 800 }}>{item.player_name || '-'}</td>
-                    <td style={{ padding: '11px 16px', color: item.type === 'credit' ? '#00e676' : '#ef9a9a' }}>{item.description}</td>
-                    <td style={{ padding: '11px 16px', color: 'var(--text-secondary)' }}>{item.team_name || '-'}</td>
-                    <td style={{ padding: '11px 16px', color: '#40c4ff' }}>{item.current_team_name || '-'}</td>
-                    <td style={{ padding: '11px 16px', fontFamily: 'var(--font-display)', fontWeight: 800 }}>{formatCurrency(Math.abs(Number(item.amount || 0)))}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+            {!historyLoading && history.length > 0 && (
+              <div style={{ maxHeight: 560, overflowY: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.06)', position: 'sticky', top: 0, background: 'var(--bg-card)', zIndex: 1 }}>
+                      {['Data', 'Jogador', 'De', 'Para', 'Valor'].map(h => (
+                        <th key={h} style={{ padding: '10px 16px', textAlign: 'left', fontFamily: 'var(--font-display)', fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase' }}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {history.map((deal, idx) => (
+                      <tr key={deal._id} style={{ background: idx % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.02)', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                        <td style={{ padding: '9px 16px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{formatDateDMY(deal.date)}</td>
+                        <td style={{ padding: '9px 16px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span style={{
+                              width: 22, height: 22, borderRadius: '50%', flexShrink: 0,
+                              background: 'rgba(255,255,255,0.08)', color: 'var(--text-secondary)',
+                              display: 'flex', alignItems: 'center', justifyContent: 'center',
+                              fontSize: 10, fontWeight: 800, fontFamily: 'var(--font-display)',
+                            }}>
+                              {initialsOf(deal.player_name)}
+                            </span>
+                            <span style={{ fontWeight: 700 }}>{deal.player_name || '-'}</span>
+                            {histTeamId && deal.to_team_id === histTeamId && (
+                              <span title="Entrada" style={{ color: '#00e676', fontSize: 13, lineHeight: 1 }}>▲</span>
+                            )}
+                            {histTeamId && deal.from_team_id === histTeamId && (
+                              <span title="Saída" style={{ color: '#ef5350', fontSize: 13, lineHeight: 1 }}>▼</span>
+                            )}
+                          </div>
+                        </td>
+                        <td style={{ padding: '9px 16px', color: 'var(--text-secondary)' }}>
+                          <ClubCell name={deal.from_team_name} logo={deal.from_team_logo} />
+                        </td>
+                        <td style={{ padding: '9px 16px', color: 'var(--text-secondary)' }}>
+                          <ClubCell name={deal.to_team_name} logo={deal.to_team_logo} />
+                        </td>
+                        <td style={{ padding: '9px 16px', fontFamily: 'var(--font-display)', fontWeight: 800, color: deal.is_free ? '#ffd740' : deal.is_loan ? '#40c4ff' : 'var(--text-primary)' }}>
+                          {dealFeeLabel(deal)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

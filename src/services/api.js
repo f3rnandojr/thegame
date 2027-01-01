@@ -115,6 +115,7 @@ export const transferAPI = {
   search: (params = {}) => api.get('/transfers/search', { params }),
   propose: (data = {}) => api.post('/transfers/propose', data),
   history: (params = {}) => api.get('/transfers/history', { params }),
+  historyFilters: (params = {}) => api.get('/transfers/history-filters', { params }),
   setListedForLoan: (playerId, listed, worldId) =>
     api.post(`/transfers/players/${normalizeId(playerId)}/listed-for-loan`, { listed, world_id: worldId || 'legacy' }),
   listProposals: (worldId, limit) => api.get('/transfers/proposals', { params: { world_id: worldId || 'legacy', limit: limit || 50 } }),
