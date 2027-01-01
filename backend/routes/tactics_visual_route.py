@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from typing import List, Optional
 
@@ -10,6 +11,8 @@ from models.tactics_visual_config import PositionSlot, TacticsVisualConfig, defa
 router = APIRouter()
 
 VALID_POSITIONS = {p.value for p in Position}
+VALID_FIELD_COLORS = {"black", "green", "navy", "custom"}
+HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 def _defaults_payload():
@@ -21,6 +24,9 @@ def _defaults_payload():
         bench_card_height=32,
         bench_columns=4,
         position_slots=[s.model_dump() for s in default_position_slots()],
+        field_color="black",
+        field_color_custom="#0b0b0f",
+        field_stripes=True,
     )
 
 
@@ -36,6 +42,9 @@ class TacticsVisualPayload(BaseModel):
     bench_card_height: int = 32
     bench_columns: int = 4
     position_slots: List[PositionSlot] = []
+    field_color: str = "black"
+    field_color_custom: str = "#0b0b0f"
+    field_stripes: bool = True
 
 
 def _validate(payload: TacticsVisualPayload):
@@ -62,6 +71,10 @@ def _validate(payload: TacticsVisualPayload):
         gk_count = sum(1 for slot in payload.position_slots if slot.position == "GK")
         if gk_count != 1:
             raise HTTPException(400, "Deve haver exatamente 1 area de goleiro")
+    if payload.field_color not in VALID_FIELD_COLORS:
+        raise HTTPException(400, "Cor de campo invalida")
+    if not HEX_COLOR_RE.match(payload.field_color_custom or ""):
+        raise HTTPException(400, "Cor personalizada invalida (use #rrggbb)")
 
 
 @router.get("")

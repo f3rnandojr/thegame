@@ -39,6 +39,11 @@ class TacticsVisualConfig(Document):
     bench_card_height: int = 32
     bench_columns: int = 4
     position_slots: List[PositionSlot] = []
+    # Cor do gramado/banco: "black" (padrao), "green", "navy" ou "custom"
+    # (usa field_color_custom). Imagem importada tem prioridade sobre a cor.
+    field_color: str = "black"
+    field_color_custom: str = "#0b0b0f"
+    field_stripes: bool = True
     updated_at: datetime = datetime.utcnow()
 
     class Settings:

@@ -24,6 +24,34 @@ export const DEFAULT_TACTICS_VISUAL = {
   bench_card_height: 32,
   bench_columns: 4,
   position_slots: DEFAULT_POSITION_SLOTS,
+  field_color: 'black',
+  field_color_custom: '#0b0b0f',
+  field_stripes: true,
+}
+
+export const FIELD_COLOR_PRESETS = {
+  black: { base: '#0b0b0f', stripe: '#101014' },
+  green: { base: '#123524', stripe: '#16402b' },
+  navy:  { base: '#0f1b2e', stripe: '#142238' },
+}
+
+function shade(hex, percent) {
+  const n = parseInt(hex.slice(1), 16)
+  const r = Math.min(255, Math.max(0, (n >> 16) + percent))
+  const g = Math.min(255, Math.max(0, ((n >> 8) & 0xff) + percent))
+  const b = Math.min(255, Math.max(0, (n & 0xff) + percent))
+  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`
+}
+
+// Cores do gramado/banco (prioridade: imagem importada > cor escolhida).
+export function getFieldColors(config) {
+  const stripes = !!config.field_stripes
+  if (config.field_color === 'custom') {
+    const base = /^#[0-9a-fA-F]{6}$/.test(config.field_color_custom) ? config.field_color_custom : '#0b0b0f'
+    return { base, stripe: shade(base, 12), stripes }
+  }
+  const preset = FIELD_COLOR_PRESETS[config.field_color] || FIELD_COLOR_PRESETS.black
+  return { ...preset, stripes }
 }
 
 export const TACTICS_VISUAL_LIMITS = {

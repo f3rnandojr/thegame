@@ -7,7 +7,15 @@ import {
   TACTICS_VISUAL_LIMITS,
   FIELD_RECOMMENDED_SIZE,
   MAX_FIELD_IMAGE_BYTES,
+  FIELD_COLOR_PRESETS,
 } from '../store/tacticsVisual'
+
+const COLOR_OPTIONS = [
+  { id: 'black', label: 'Preto', swatch: FIELD_COLOR_PRESETS.black.base },
+  { id: 'green', label: 'Verde', swatch: FIELD_COLOR_PRESETS.green.base },
+  { id: 'navy', label: 'Azul marinho', swatch: FIELD_COLOR_PRESETS.navy.base },
+  { id: 'custom', label: 'Personalizada', swatch: null },
+]
 
 const FIELD_ASPECT = FIELD_RECOMMENDED_SIZE.width / FIELD_RECOMMENDED_SIZE.height
 const ASPECT_TOLERANCE = 0.02
@@ -149,8 +157,8 @@ export default function TacticsConfigPage({ navigate }) {
   const labelStyle = { fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 10, display: 'block' }
 
   return (
-    <div style={{ display: 'flex', height: '100vh', background: 'var(--bg-primary)', overflow: 'hidden' }}>
-      <div style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>
+    <div style={{ display: 'flex', justifyContent: 'center', height: '100vh', background: 'var(--bg-primary)', overflow: 'hidden' }}>
+      <div style={{ width: 860, flexShrink: 0, overflow: 'auto' }}>
         {activeSaveId ? (
           <TacticsPage
             navigate={() => {}}
@@ -168,9 +176,9 @@ export default function TacticsConfigPage({ navigate }) {
 
       <div style={{
         width: 300, flexShrink: 0, borderLeft: '1px solid rgba(255,255,255,0.1)',
-        background: 'var(--bg-secondary)', padding: 16, overflowY: 'auto',
-        display: 'flex', flexDirection: 'column',
+        background: 'var(--bg-secondary)', display: 'flex', flexDirection: 'column',
       }}>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
           <span style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 800, color: 'var(--text-primary)' }}>
             Configuração {'>'} Tática
@@ -219,6 +227,56 @@ export default function TacticsConfigPage({ navigate }) {
           {sliderRow('Colunas', 'bench_columns', draft.bench_columns, v => applyDraft({ bench_columns: v }))}
         </div>
 
+        <div style={{ marginBottom: 20 }}>
+          <span style={labelStyle}>Cores</span>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 8 }}>
+            {COLOR_OPTIONS.map(opt => {
+              const active = draft.field_color === opt.id
+              return (
+                <button key={opt.id} onClick={() => applyDraft({ field_color: opt.id })} style={{
+                  display: 'flex', alignItems: 'center', gap: 6, padding: '6px 8px', fontSize: 11, fontWeight: 700,
+                  background: active ? 'rgba(59,130,246,0.18)' : 'var(--bg-card)',
+                  color: active ? '#fff' : 'var(--text-secondary)',
+                  border: active ? '1px solid rgba(59,130,246,0.6)' : '1px solid var(--border)',
+                  borderRadius: 6, cursor: 'pointer',
+                }}>
+                  <span style={{
+                    width: 14, height: 14, borderRadius: 4, flexShrink: 0,
+                    background: opt.id === 'custom' ? (draft.field_color_custom || '#0b0b0f') : opt.swatch,
+                    border: '1px solid rgba(255,255,255,0.25)',
+                  }} />
+                  {opt.label}
+                </button>
+              )
+            })}
+          </div>
+          {draft.field_color === 'custom' && (
+            <input
+              type="color"
+              value={draft.field_color_custom || '#0b0b0f'}
+              onChange={e => applyDraft({ field_color_custom: e.target.value })}
+              style={{ width: '100%', height: 32, border: '1px solid var(--border)', borderRadius: 6, background: 'transparent', cursor: 'pointer', marginBottom: 8 }}
+            />
+          )}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Listras</span>
+            <button onClick={() => applyDraft({ field_stripes: !draft.field_stripes })} style={{
+              width: 40, height: 22, borderRadius: 11, border: 'none', cursor: 'pointer', position: 'relative',
+              background: draft.field_stripes ? '#3b82f6' : 'var(--bg-card)',
+              transition: 'background 0.15s',
+            }}>
+              <span style={{
+                position: 'absolute', top: 2, left: draft.field_stripes ? 20 : 2,
+                width: 18, height: 18, borderRadius: '50%', background: '#fff',
+                transition: 'left 0.15s',
+              }} />
+            </button>
+          </div>
+          <div style={{ fontSize: 10, color: 'var(--text-muted)', lineHeight: 1.4, marginTop: 6 }}>
+            Vale para gramado e banco. Imagem importada tem prioridade sobre a cor.
+          </div>
+        </div>
+
         <div style={{ marginBottom: 4 }}>
           <span style={labelStyle}>Áreas de posição</span>
           <button onClick={() => setAreaEditMode(v => !v)} style={{
@@ -235,32 +293,34 @@ export default function TacticsConfigPage({ navigate }) {
               : '22 áreas fixas (ataque → goleiro). Arrastar um jogador nelas, no jogo, grava a posição dele.'}
           </div>
         </div>
-
-        {error && (
-          <div style={{ fontSize: 11, color: '#ef9a9a', marginBottom: 12, lineHeight: 1.4 }}>{error}</div>
-        )}
-
-        <div style={{ marginTop: 'auto', display: 'flex', gap: 8, paddingTop: 12 }}>
-          <button onClick={handleReset} disabled={saving} style={{
-            flex: 1, padding: '9px 0', fontSize: 12, fontWeight: 700,
-            background: 'var(--bg-card)', color: 'var(--text-secondary)',
-            border: '1px solid var(--border)', borderRadius: 6, cursor: saving ? 'default' : 'pointer',
-          }}>
-            Restaurar padrão
-          </button>
-          <button onClick={handleSave} disabled={saving} style={{
-            flex: 1, padding: '9px 0', fontSize: 12, fontWeight: 700,
-            background: 'linear-gradient(90deg, #1e3a8a, #3b82f6)', color: '#fff',
-            border: 'none', borderRadius: 6, cursor: saving ? 'default' : 'pointer',
-          }}>
-            {saving ? 'Salvando...' : 'Salvar'}
-          </button>
         </div>
-        {dirty && !saving && (
-          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 6, textAlign: 'center' }}>
-            Alterações não salvas serão descartadas ao sair.
+
+        <div style={{ flexShrink: 0, borderTop: '1px solid rgba(255,255,255,0.1)', padding: 16 }}>
+          {error && (
+            <div style={{ fontSize: 11, color: '#ef9a9a', marginBottom: 12, lineHeight: 1.4 }}>{error}</div>
+          )}
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={handleReset} disabled={saving} style={{
+              flex: 1, padding: '9px 0', fontSize: 12, fontWeight: 700,
+              background: 'var(--bg-card)', color: 'var(--text-secondary)',
+              border: '1px solid var(--border)', borderRadius: 6, cursor: saving ? 'default' : 'pointer',
+            }}>
+              Restaurar padrão
+            </button>
+            <button onClick={handleSave} disabled={saving} style={{
+              flex: 1, padding: '9px 0', fontSize: 12, fontWeight: 700,
+              background: 'linear-gradient(90deg, #1e3a8a, #3b82f6)', color: '#fff',
+              border: 'none', borderRadius: 6, cursor: saving ? 'default' : 'pointer',
+            }}>
+              {saving ? 'Salvando...' : 'Salvar'}
+            </button>
           </div>
-        )}
+          {dirty && !saving && (
+            <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 6, textAlign: 'center' }}>
+              Alterações não salvas serão descartadas ao sair.
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )

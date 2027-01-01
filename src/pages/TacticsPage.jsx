@@ -1,6 +1,6 @@
 ﻿import { useState, useRef, useEffect } from 'react'
 import { useMatchStore } from '../store'
-import { useTacticsVisualStore, DEFAULT_TACTICS_VISUAL } from '../store/tacticsVisual'
+import { useTacticsVisualStore, DEFAULT_TACTICS_VISUAL, getFieldColors } from '../store/tacticsVisual'
 import { userTeamAPI, teamsAPI, leagueAPI } from '../services/api'
 import {
   getPositionMismatchSeverity,
@@ -332,6 +332,60 @@ function ratingStars(value) {
   return 1.5
 }
 
+// Dropdown tema escuro — substitui <select> nativo (lista branca/ilegivel).
+function ToolbarDropdown({ id, label, value, options, onSelect, openId, setOpenId, align = 'left', width }) {
+  const open = openId === id
+  return (
+    <div style={{ position: 'relative' }}>
+      <button
+        onClick={() => setOpenId(open ? null : id)}
+        style={{
+          display: 'flex', alignItems: 'center', gap: 6,
+          padding: '7px 12px', borderRadius: 7, cursor: 'pointer',
+          background: open ? 'rgba(59,130,246,0.14)' : 'rgba(255,255,255,0.04)',
+          border: `1px solid ${open ? 'rgba(59,130,246,0.5)' : 'rgba(255,255,255,0.1)'}`,
+          color: '#ebf6ee', fontFamily: 'var(--font-display)', fontSize: 11,
+          fontWeight: 700, whiteSpace: 'nowrap', width,
+        }}
+      >
+        {label && <span style={{ color: 'var(--text-muted)', fontWeight: 600, fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{label}</span>}
+        <span>{value}</span>
+        <span style={{ fontSize: 8, color: 'var(--text-muted)', marginLeft: 'auto' }}>▾</span>
+      </button>
+      {open && (
+        <>
+          <div onClick={() => setOpenId(null)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
+          <div style={{
+            position: 'absolute', top: '100%', marginTop: 4, zIndex: 41,
+            [align === 'right' ? 'right' : 'left']: 0,
+            minWidth: '100%', background: '#15151b',
+            border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8,
+            boxShadow: '0 12px 28px rgba(0,0,0,0.45)', overflow: 'hidden', padding: 4,
+          }}>
+            {options.map(opt => (
+              <div
+                key={opt.id}
+                onClick={() => { onSelect(opt.id); setOpenId(null) }}
+                style={{
+                  padding: '7px 10px', borderRadius: 5, cursor: 'pointer',
+                  fontFamily: 'var(--font-display)', fontSize: 11, fontWeight: 700,
+                  whiteSpace: 'nowrap',
+                  color: opt.id === value ? '#fff' : '#c7ccd1',
+                  background: opt.id === value ? 'rgba(59,130,246,0.28)' : 'transparent',
+                }}
+                onMouseEnter={e => { if (opt.id !== value) e.currentTarget.style.background = 'rgba(255,255,255,0.06)' }}
+                onMouseLeave={e => { if (opt.id !== value) e.currentTarget.style.background = 'transparent' }}
+              >
+                {opt.label}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 function StarRating({ value, size = 11 }) {
   const pct = (ratingStars(value) / 5) * 100
   return (
@@ -597,6 +651,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
   const [lineupDirty, setLineupDirty]           = useState(false)
   const [strategy, setStrategyState]         = useState(store.selectedStrategy ?? null)
   const [showToast, setShowToast]            = useState(false)
+  const [openToolbarMenu, setOpenToolbarMenu] = useState(null)
   const toastTimer  = useRef(null)
   const paddedAreaRef = useRef(null)
   const dragInfoRef   = useRef(null)
@@ -645,6 +700,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
   // allPositionSlots = as 22 areas fisicas (editadas em "Ajustar areas").
   // positionSlots = so as 11 areas da formacao atual — e o que o jogo usa.
   const allPositionSlots = visualConfig.position_slots?.length ? visualConfig.position_slots : DEFAULT_TACTICS_VISUAL.position_slots
+  const fieldColors = getFieldColors(visualConfig)
   const activeAreaIds = FORMATION_AREA_IDS[formation] ?? FORMATION_AREA_IDS['4-3-3']
   const positionSlots = allPositionSlots.filter(s => activeAreaIds.includes(s.id))
   const fieldPositions = computeZonePositions(starters, positionSlots, zoneAssignments)
@@ -1101,21 +1157,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                 </div>
               </div>
 
-              <div style={{ height: 1, background: 'linear-gradient(90deg, rgba(59,130,246,0.64), rgba(255,255,255,0.04))', marginBottom: 12 }} />
-
-              <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 6 }}>
-                Formação
-              </div>
-              <select value={formation} onChange={e => handleFormationChange(e.target.value)} style={{
-                width: '100%', padding: '9px 12px', borderRadius: 8,
-                background: 'linear-gradient(180deg, rgba(22,32,40,1), rgba(11,16,22,1))',
-                border: '1px solid rgba(59,130,246,0.24)',
-                color: '#ebf6ee', fontFamily: 'var(--font-display)',
-                fontSize: 15, fontWeight: 800, cursor: 'pointer', textAlign: 'center',
-                boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.02)',
-              }}>
-                {FORMATIONS.map(f => <option key={f} value={f}>{f}</option>)}
-              </select>
+              <div style={{ height: 1, background: 'linear-gradient(90deg, rgba(59,130,246,0.64), rgba(255,255,255,0.04))' }} />
             </div>
 
             <div style={{ ...panelStyle, padding: '12px 14px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
@@ -1127,89 +1169,80 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                 : <div style={{ height: 120, display: 'flex', alignItems: 'center', color: 'var(--text-muted)', fontSize: 11 }}>Sem dados</div>
               }
             </div>
-
-            <div style={{
-              background: 'var(--bg-card)',
-              border: '1px solid rgba(255,255,255,0.08)',
-              borderRadius: 10, padding: '10px 12px',
-            }}>
-              <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 8 }}>
-                Style
-              </div>
-              <div style={{ display: 'flex', gap: 5 }}>
-                    {MARKING_STYLES.map(({ id, label }) => {
-                  const active = markingStyle === id
-                  return (
-                    <button key={id} onClick={() => {
-                      setMarkingStyle(id)
-                      if (!previewOnly) {
-                        userTeamAPI.select(controlledTeamId || managedTeam?._id, strategy, formation, id, attackingFocus, leagueContext?.saveId || 'legacy').catch(console.error)
-                      }
-                    }} style={flatButtonStyle(active, { flex: 1, padding: '0 2px', fontSize: 9 })}>
-                      {label}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            <div style={{
-              background: 'var(--bg-card)',
-              border: '1px solid rgba(255,255,255,0.08)',
-              borderRadius: 10, padding: '10px 12px',
-            }}>
-              <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 8 }}>
-                Foco de ataque
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
-                {ATTACKING_FOCUS.map(({ id, label }) => {
-                  const active = attackingFocus === id
-                  return (
-                    <button key={id} onClick={() => {
-                      setAttackingFocus(id)
-                      persistTactics(undefined, undefined, id)
-                    }} style={flatButtonStyle(active, { fontSize: 9, width: '100%' })}>
-                      {label}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
-              {isModal ? (
-                <button onClick={handleResume} style={flatButtonStyle(false, { width: '100%' })}>
-                  Retomar Jogo
-                </button>
-              ) : (
-                <button
-                  onClick={handleSimulate}
-                  disabled={leagueLoading}
-                  style={flatButtonStyle(false, {
-                    width: '100%',
-                    opacity: leagueLoading ? 0.5 : 1,
-                    cursor: leagueLoading ? 'not-allowed' : 'pointer',
-                  })}>
-                  {leagueLoading ? 'Carregando...' : 'Simular Partida'}
-                </button>
-              )}
-              <button onClick={handleConfirmTactics} style={flatButtonStyle(false, { width: '100%' })}>
-                Confirmar Táticas
-                {lineupDirty && (
-                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#ffd740', flexShrink: 0 }} />
-                )}
-              </button>
-              <button onClick={() => setShowStrategies(true)} style={flatButtonStyle(false, { width: '100%' })}>
-                Estratégias
-              </button>
-              <button onClick={handleAutoLineup} style={flatButtonStyle(false, { width: '100%' })}>
-                Auto Lineup
-              </button>
-            </div>
           </div>
 
           {/* ── CENTER — FIELD ───────────────────────────────────────────── */}
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, minHeight: 0 }}>
+
+            {/* ── TOOLBAR (largura do campo) ──────────────────────────────── */}
+            <div style={{
+              width: '100%', maxWidth: 560, display: 'flex', alignItems: 'center',
+              justifyContent: 'space-between', gap: 8, flexWrap: 'wrap',
+              background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)',
+              borderRadius: 10, padding: 6,
+            }}>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <ToolbarDropdown
+                  id="formation" label="Formação" value={formation}
+                  options={FORMATIONS.map(f => ({ id: f, label: f }))}
+                  onSelect={handleFormationChange}
+                  openId={openToolbarMenu} setOpenId={setOpenToolbarMenu}
+                />
+                <ToolbarDropdown
+                  id="style" label="Estilo" value={MARKING_STYLES.find(s => s.id === markingStyle)?.label ?? markingStyle}
+                  options={MARKING_STYLES}
+                  onSelect={id => {
+                    setMarkingStyle(id)
+                    if (!previewOnly) {
+                      userTeamAPI.select(controlledTeamId || managedTeam?._id, strategy, formation, id, attackingFocus, leagueContext?.saveId || 'legacy').catch(console.error)
+                    }
+                  }}
+                  openId={openToolbarMenu} setOpenId={setOpenToolbarMenu}
+                />
+                <ToolbarDropdown
+                  id="focus" label="Foco" value={ATTACKING_FOCUS.find(f => f.id === attackingFocus)?.label ?? attackingFocus}
+                  options={ATTACKING_FOCUS}
+                  onSelect={id => { setAttackingFocus(id); persistTactics(undefined, undefined, id) }}
+                  openId={openToolbarMenu} setOpenId={setOpenToolbarMenu}
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: 6 }}>
+                <ToolbarDropdown
+                  id="escalar" value="Escalar"
+                  options={[{ id: 'auto', label: 'Auto' }, { id: 'auto_lineup', label: 'Auto Lineup' }]}
+                  onSelect={handleAutoLineup}
+                  openId={openToolbarMenu} setOpenId={setOpenToolbarMenu}
+                  align="right"
+                />
+                <button onClick={() => setShowStrategies(true)} style={flatButtonStyle(false, { fontSize: 11, padding: '7px 12px' })}>
+                  Estratégias
+                </button>
+                <button onClick={handleConfirmTactics} style={flatButtonStyle(false, { fontSize: 11, padding: '7px 12px' })}>
+                  Confirmar Táticas
+                  {lineupDirty && (
+                    <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#ffd740', flexShrink: 0 }} />
+                  )}
+                </button>
+                {isModal ? (
+                  <button onClick={handleResume} style={flatButtonStyle(false, { fontSize: 11, padding: '7px 12px' })}>
+                    Retomar Jogo
+                  </button>
+                ) : (
+                  <button
+                    onClick={handleSimulate}
+                    disabled={leagueLoading}
+                    style={flatButtonStyle(false, {
+                      fontSize: 11, padding: '7px 12px',
+                      opacity: leagueLoading ? 0.5 : 1,
+                      cursor: leagueLoading ? 'not-allowed' : 'pointer',
+                    })}>
+                    {leagueLoading ? 'Carregando...' : 'Simular Partida'}
+                  </button>
+                )}
+              </div>
+            </div>
+
             <div style={{
               width: '100%', maxWidth: 560, aspectRatio: '560 / 580',
               position: 'relative', flexShrink: 0, ...fieldShellStyle,
@@ -1218,7 +1251,9 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                 position: 'absolute', inset: 0,
                 background: visualConfig.field_image_data_url
                   ? undefined
-                  : `repeating-linear-gradient(180deg, #0b0b0f 0px, #0b0b0f 30px, #101014 30px, #101014 60px)`,
+                  : fieldColors.stripes
+                    ? `repeating-linear-gradient(180deg, ${fieldColors.base} 0px, ${fieldColors.base} 30px, ${fieldColors.stripe} 30px, ${fieldColors.stripe} 60px)`
+                    : fieldColors.base,
                 borderRadius: 12,
                 border: '1px solid rgba(255,255,255,0.08)',
                 boxShadow: 'inset 0 0 28px rgba(0,0,0,0.18)',
@@ -1363,7 +1398,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
               </div>
             </div>
 
-            <div style={{ ...panelStyle, width: '100%', maxWidth: 560, padding: '10px 8px', flexShrink: 0 }}>
+            <div style={{ ...panelStyle, background: fieldColors.base, width: '100%', maxWidth: 560, padding: '10px 8px', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: subHighlightPos ? 8 : 0 }}>
                 <span style={{
                   fontFamily: 'var(--font-display)', fontSize: 10, fontWeight: 700,
@@ -1400,7 +1435,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                     ? (COMPATIBLE_POSITIONS[subHighlightPos] ?? [subHighlightPos]).includes(player.position)
                     : false
 
-                  const baseBg     = isSubbedOff ? 'rgba(255,255,255,0.02)' : compatible ? 'rgba(255,215,64,0.07)' : '#0b0b0f'
+                  const baseBg     = isSubbedOff ? 'rgba(255,255,255,0.02)' : compatible ? 'rgba(255,215,64,0.07)' : fieldColors.stripe
                   const baseBorder = isSubbedOff ? '1px solid rgba(255,255,255,0.04)' : compatible ? '1px solid rgba(255,215,64,0.35)' : '1px solid rgba(255,255,255,0.08)'
                   return (
                     <div
