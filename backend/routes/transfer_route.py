@@ -277,6 +277,10 @@ async def search_players(
             "listed_for_loan": bool(p.listed_for_loan),
             "moral": p.moral,
             "minutes_played": (stats_by_player.get(str(p.id)).season_stats.minutes_played if stats_by_player.get(str(p.id)) else 0),
+            "matches_played": (stats_by_player.get(str(p.id)).season_stats.matches_played if stats_by_player.get(str(p.id)) else 0),
+            "goals": (stats_by_player.get(str(p.id)).season_stats.goals if stats_by_player.get(str(p.id)) else 0),
+            "assists": (stats_by_player.get(str(p.id)).season_stats.assists if stats_by_player.get(str(p.id)) else 0),
+            "rating_average": (stats_by_player.get(str(p.id)).season_stats.rating_average if stats_by_player.get(str(p.id)) else 0),
             "attributes": p.attributes.dict(),
         })
 

@@ -203,6 +203,8 @@ function StarRating({ value }) {
 
 const MARKET_PAGE_SIZE = 50
 
+const MARKET_GRID_COLS = '170px 40px 44px 50px 66px 66px 54px 52px 82px 86px 70px 1fr'
+
 const MARKET_COLUMNS = [
   { key: 'name', label: 'Nome' },
   { key: 'position', label: 'Pos.' },
@@ -685,11 +687,11 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
             )}
 
             {results.length > 0 && (
-              <div style={{ overflowX: 'auto' }}>
-                <div style={{ minWidth: 1100 }}>
+              <div>
+                <div>
                   <div style={{
                     display: 'grid',
-                    gridTemplateColumns: '220px 56px 64px 90px 100px 100px 90px 90px 110px 110px 100px 1fr',
+                    gridTemplateColumns: MARKET_GRID_COLS,
                     padding: '8px 16px', background: '#16161a',
                     color: '#9aa0a6', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.08em',
                   }}>
@@ -710,7 +712,7 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
                           onClick={() => setExpandedPlayerId(isExpanded ? null : p.id)}
                           style={{
                             display: 'grid',
-                            gridTemplateColumns: '220px 56px 64px 90px 100px 100px 90px 90px 110px 110px 100px 1fr',
+                            gridTemplateColumns: MARKET_GRID_COLS,
                             alignItems: 'center', padding: '7px 16px',
                             borderBottom: '1px solid rgba(255,255,255,0.04)',
                             cursor: 'pointer', background: isExpanded ? '#1a1a1f' : zebraBg,
@@ -742,8 +744,8 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
                         </div>
 
                         {isExpanded && (
-                          <div style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.04)', background: 'rgba(255,255,255,0.03)', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                          <div style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.04)', background: 'rgba(255,255,255,0.03)', display: 'flex', flexDirection: 'column', gap: 12, width: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8 }}>
                               {isFreeAgent(p) ? (
                                 <button onClick={e => { e.stopPropagation(); setSelectedPlayer(p); openProposal('free_agent') }} style={{ ...btnBase, padding: '7px 16px', fontSize: 11, background: '#3b82f6', color: '#fff', border: 'none' }}>
                                   Realizar Proposta ao Jogador
@@ -768,6 +770,17 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
                                   </button>
                                 </>
                               )}
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
+                              <div style={{ background: 'rgba(0,0,0,0.22)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 6, padding: '8px 10px' }}>
+                                <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>Temporada</div>
+                                <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, color: '#3b82f6', fontSize: 13 }}>
+                                  {p.matches_played > 0 ? `${p.matches_played} jogos • ${p.minutes_played} min` : '—'}
+                                </div>
+                                <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>
+                                  {p.matches_played > 0 ? `Nota média ${Number(p.rating_average || 0).toFixed(1)} • ${p.goals || 0} gol(s) • ${p.assists || 0} assist.` : 'Ainda sem dados da temporada'}
+                                </div>
+                              </div>
                             </div>
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8 }}>
                               {ATTRS.map(([label, key]) => {
