@@ -39,6 +39,8 @@ class Team(WorldDocument):
     fan_confidence: int = Field(default=60, ge=0, le=100)
     ultimatum_games_left: Optional[int] = None
     coach_grace_games_left: int = 3
+    coach_tenure_games: int = 0
+    coach_tenure_wins: int = 0
     consecutive_losses: int = 0
     loss_streak_alerted: bool = False
     external_id: Optional[str] = None

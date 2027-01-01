@@ -132,6 +132,7 @@ export default function NotificationsInbox({ teamId, currentRound = 1, worldId =
   const isSponsorship = selected?.type === 'sponsorship_proposal'
   const isTransferOffer = selected?.type === 'transfer_offer'
   const isContractExpiry = selected?.type === 'contract_expiry'
+  const isManagerNews = ['manager_news', 'manager_fired', 'manager_ultimatum', 'manager_warning', 'loss_streak_warning'].includes(selected?.type)
 
   async function respond(action) {
     if (!selected?.id) return
@@ -351,7 +352,9 @@ export default function NotificationsInbox({ teamId, currentRound = 1, worldId =
                       ? 'Mensagem de Transferencia'
                       : selected.type === 'transfer_offer'
                         ? 'Canal de Transferencias'
-                        : 'Detalhes da Proposta'}
+                        : isManagerNews
+                          ? 'Noticias'
+                          : 'Detalhes da Proposta'}
                   </div>
                   <div style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 900, marginTop: 8 }}>
                     {selected.title}
@@ -360,7 +363,7 @@ export default function NotificationsInbox({ teamId, currentRound = 1, worldId =
 
                 <div style={{ padding: 18, display: 'grid', gap: 12 }}>
                   <div style={{ color: 'var(--text-secondary)', lineHeight: 1.6 }}>{selected.content}</div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  {!isManagerNews && <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                     {(selected.type === 'transfer_offer'
                       ? [
                           ['Jogador', selected.payload?.player_name],
@@ -401,7 +404,7 @@ export default function NotificationsInbox({ teamId, currentRound = 1, worldId =
                         <div style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 800, marginTop: 6 }}>{value || '-'}</div>
                       </div>
                     ))}
-                  </div>
+                  </div>}
                 </div>
 
                 {selected.status === 'PENDING' && isSponsorship && (

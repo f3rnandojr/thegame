@@ -712,6 +712,11 @@ async def advance_day(user_id: str = "default", world_id: str = "legacy"):
         return _state_payload(state, next_calendar_date=next_calendar_date, blocked_match=pending_match)
 
     from services.contract_rules import notify_user_expiring_contracts
+    from services.manager_service import backfill_and_review_coach_tenure
+
+    # Avalia os jogos ja disputados (aproveitamento do treinador atual em
+    # qualquer liga) antes de simular a proxima rodada.
+    await backfill_and_review_coach_tenure(world_id, season)
 
     due_proposals: list = []
     stopped_for_match = False

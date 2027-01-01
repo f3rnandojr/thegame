@@ -11,8 +11,13 @@ from models.standings import Standings
 from models.team import Team
 from services.world_scope import get_in_world
 from services.coach_rules import (
+    COACH_SACK_MAX_WIN_RATE,
+    COACH_SACK_MIN_GAMES,
     FAN_DISMISSAL_CHANCE,
     FAN_DISMISSAL_THRESHOLD,
+    GOAL_BIG_PRESTIGE_MIN,
+    GOAL_MEDIUM_PRESTIGE_MIN,
+    GOAL_TARGET_POSITION_10,
     LOSS_STREAK_ALERT_THRESHOLD,
     MAX_COACH_MOVES_PER_SEASON,
     MIN_REPUTATION_MARGIN,
@@ -29,11 +34,25 @@ def _int_value(value, default: int) -> int:
 def season_goal(division: int | None, prestige: int | None) -> str:
     division = int(division or 1)
     prestige = max(0, min(100, _int_value(prestige, 50)))
-    if prestige >= 70:
+    if prestige >= GOAL_BIG_PRESTIGE_MIN:
         return "title" if division == 1 else "promotion"
-    if prestige >= 45:
+    if prestige >= GOAL_MEDIUM_PRESTIGE_MIN:
         return "mid_table"
     return "avoid_relegation"
+
+
+def goal_target_position(goal: str, size: int) -> int:
+    """Posicao maxima aceitavel para a meta, dado o tamanho da liga.
+    Calibrado em GOAL_TARGET_POSITION_10 para ligas de 10 times; outros
+    tamanhos usam uma proporcao equivalente como fallback."""
+    size = max(1, int(size or 1))
+    if size == 10 and goal in GOAL_TARGET_POSITION_10:
+        return GOAL_TARGET_POSITION_10[goal]
+    if goal == "title":
+        return max(1, round(size * 0.4))
+    if goal == "mid_table":
+        return max(1, round(size * 0.7))
+    return max(1, size - 2)
 
 
 def goal_label(goal: str | None) -> str:
@@ -268,6 +287,8 @@ async def fill_coach_vacancies(
                     source.coach_id = None
                     source.current_formation = "4-3-3"
                     source.coach_grace_games_left = 3
+                    source.coach_tenure_games = 0
+                    source.coach_tenure_wins = 0
                     source.ultimatum_games_left = None
                     await source.replace()
                     await append_coach_history(source, coach, None, "coach_moved", 0, season)
@@ -275,6 +296,8 @@ async def fill_coach_vacancies(
                 formation = getattr(coach.preferred_formation, "value", coach.preferred_formation)
                 destination.current_formation = str(formation)
                 destination.coach_grace_games_left = 3
+                destination.coach_tenure_games = 0
+                destination.coach_tenure_wins = 0
                 destination.ultimatum_games_left = None
                 await destination.replace()
                 coach.available = False
@@ -285,6 +308,9 @@ async def fill_coach_vacancies(
                 await append_coach_history(destination, None, coach, reason, 0, season)
                 moves[coach_id] = moves.get(coach_id, 0) + 1
                 changes.append({"team_id": str(destination.id), "coach_id": coach_id, "reason": reason})
+                await _broadcast_manager_news(
+                    world_id, 0, "Contratação", f"{destination.name} anuncia {coach.name}.",
+                )
             filled = True
             break
         if not filled:
@@ -301,6 +327,8 @@ async def fill_coach_vacancies(
         formation = getattr(coach.preferred_formation, "value", coach.preferred_formation)
         vacancy.current_formation = str(formation)
         vacancy.coach_grace_games_left = 3
+        vacancy.coach_tenure_games = 0
+        vacancy.coach_tenure_wins = 0
         vacancy.ultimatum_games_left = None
         await vacancy.replace()
         coach.available = False
@@ -310,6 +338,7 @@ async def fill_coach_vacancies(
         await append_coach_history(vacancy, None, coach, "coach_hired", 0, season)
         moves[coach_id] = moves.get(coach_id, 0) + 1
         changes.append({"team_id": str(vacancy.id), "coach_id": coach_id, "reason": "coach_hired"})
+        await _broadcast_manager_news(world_id, 0, "Contratação", f"{vacancy.name} anuncia {coach.name}.")
     return changes
 
 
@@ -334,6 +363,8 @@ async def appoint_user_manager(save: GameSave, team: Team, round_number: int, re
         previous_team = await get_in_world(Team, save.manager_team_id, save.world_id)
         if previous_team:
             previous_team.coach_id = None
+            previous_team.coach_tenure_games = 0
+            previous_team.coach_tenure_wins = 0
             await previous_team.replace()
             await append_coach_history(previous_team, manager, None, "manager_moved", round_number, save.season)
             await fill_coach_vacancies(save.world_id, save.season)
@@ -355,8 +386,11 @@ async def appoint_user_manager(save: GameSave, team: Team, round_number: int, re
     team.current_formation = str(getattr(manager.preferred_formation, "value", manager.preferred_formation))
     team.season_goal = season_goal(team.division, team.prestige)
     team.coach_grace_games_left = 3
+    team.coach_tenure_games = 0
+    team.coach_tenure_wins = 0
     team.ultimatum_games_left = None
     await team.replace()
+    await _broadcast_manager_news(save.world_id, round_number, "Contratação", f"{team.name} anuncia {manager.name}.")
 
     save.manager_coach_id = str(manager.id)
     save.manager_team_id = str(team.id)
@@ -386,6 +420,27 @@ async def notify_team(team: Team, title: str, content: str, kind: str, round_num
         expires_at_round=round_number + 100,
         payload=payload or {},
     ).insert()
+
+
+async def _broadcast_manager_news(world_id: str, round_number: int, title: str, content: str) -> None:
+    """Manda a noticia (demissao/contratacao de qualquer clube, CPU ou do
+    usuario) para a caixa de entrada de todo save ativo neste mundo - mesma
+    caixa das notificacoes de transferencia."""
+    saves = await GameSave.find(GameSave.world_id == world_id, GameSave.manager_employed == True).to_list()
+    for save in saves:
+        if not save.manager_team_id:
+            continue
+        await Notification(
+            world_id=world_id,
+            team_id=save.manager_team_id,
+            title=title,
+            content=content,
+            type="manager_news",
+            status="PENDING",
+            created_at_round=round_number,
+            expires_at_round=round_number + 100,
+            payload={},
+        ).insert()
 
 
 async def _make_manager_offers(save: GameSave, former_team_id: str, round_number: int) -> None:
@@ -440,9 +495,16 @@ async def _fire_manager(team: Team, coach: Coach | None, round_number: int, seas
     team.coach_id = None
     team.current_formation = "4-3-3"
     team.coach_grace_games_left = 3
+    team.coach_tenure_games = 0
+    team.coach_tenure_wins = 0
     team.ultimatum_games_left = None
     await team.replace()
     await append_coach_history(team, old_team_coach, None, "dismissal", round_number, season)
+    await _broadcast_manager_news(
+        team.world_id, round_number,
+        "Demissão",
+        f"{team.name} demite {old_team_coach.name}." if old_team_coach else f"{team.name} demite o treinador.",
+    )
 
 
 async def apply_end_season_coach_rules(
@@ -561,15 +623,18 @@ async def review_match(world_id: str, team_id: str, opponent_id: str, goals_for:
     rows.sort(key=lambda row: (-(row.points or 0), -(row.goal_difference or 0), -(row.goals_for or 0)))
     position = next((index + 1 for index, row in enumerate(rows) if row.team_id == team_id), len(rows) or 1)
     size = len(rows) or 1
-    if goal == "title":
-        on_target = position <= max(1, round(size * 0.2))
-    elif goal == "promotion":
+    if goal == "promotion":
         on_target = position <= max(2, round(size * 0.2))
-    elif goal == "mid_table":
-        on_target = size * 0.3 <= position <= size * 0.75
     else:
-        on_target = position <= max(2, size - 2)
+        on_target = position <= goal_target_position(goal, size)
     board_delta = 1 if on_target else -1
+
+    # Conta so os jogos do treinador atual (tenure): zera quando um novo
+    # tecnico assume (fill_coach_vacancies/appoint_user_manager/_fire_manager).
+    if coach:
+        team.coach_tenure_games = int(team.coach_tenure_games or 0) + 1
+        if result > 0:
+            team.coach_tenure_wins = int(team.coach_tenure_wins or 0) + 1
     board_delta += max(-2, min(2, round((team.fan_confidence - previous_board) / 20)))
     team.board_confidence = max(0, min(100, previous_board + board_delta))
     team.season_goal = goal
@@ -590,8 +655,16 @@ async def review_match(world_id: str, team_id: str, opponent_id: str, goals_for:
     if grace_active:
         team.coach_grace_games_left -= 1
     if not grace_active:
+        tenure_games = int(team.coach_tenure_games or 0)
+        tenure_wins = int(team.coach_tenure_wins or 0)
+        win_rate = (tenure_wins / tenure_games) if tenure_games else 1.0
+        sack_by_form = (
+            tenure_games >= COACH_SACK_MIN_GAMES
+            and win_rate <= COACH_SACK_MAX_WIN_RATE
+            and not on_target
+        )
         if (
-            team.board_confidence < 15
+            (team.board_confidence < 15 or sack_by_form)
             and coach
             and await coach_move_count(world_id, season, str(coach.id)) < MAX_COACH_MOVES_PER_SEASON
             and await can_fill_coach_vacancy(team, season, {str(coach.id)})
@@ -622,3 +695,112 @@ async def review_match(world_id: str, team_id: str, opponent_id: str, goals_for:
         await notify_team(team, "Cobrança da diretoria", "A confiança caiu abaixo de 45. A diretoria espera uma reação.", "manager_warning", round_number)
     await team.replace()
 
+
+
+async def backfill_and_review_coach_tenure(world_id: str, season: str) -> list[dict]:
+    """Roda no inicio de /advance-day (e antes de simular a partida do
+    usuario), avaliando os jogos ja disputados nesta temporada pelo
+    treinador atual de cada clube (qualquer liga) e demitindo quem cumprir
+    COACH_SACK_MIN_GAMES/COACH_SACK_MAX_WIN_RATE abaixo da meta. Para
+    tecnicos que nunca tiveram coach_tenure_* contabilizado (dados
+    anteriores a essa regra), faz um backfill a partir das Standings da
+    temporada antes de avaliar. Uma unica passada: demissoes sao aplicadas
+    em lote e fill_coach_vacancies roda so uma vez no final (evita refazer
+    o scan do mundo inteiro a cada demissao)."""
+    from models.league import League
+
+    leagues = await League.find(League.world_id == world_id, League.season == season).to_list()
+    if not leagues:
+        return []
+
+    all_teams = await Team.find(Team.world_id == world_id).to_list()
+    teams_by_id = {str(t.id): t for t in all_teams}
+    all_coaches = await Coach.find(Coach.world_id == world_id).to_list()
+    coaches_by_id = {str(c.id): c for c in all_coaches}
+    move_counts = await _season_move_counts(world_id, season)
+
+    to_fire: list[tuple[Team, Coach, dict]] = []
+    for league in leagues:
+        rows = await Standings.find(Standings.league_id == str(league.id), Standings.world_id == world_id).to_list()
+        rows.sort(key=lambda row: (-(row.points or 0), -(row.goal_difference or 0), -(row.goals_for or 0)))
+        size = len(rows) or 1
+        position_by_team = {row.team_id: index + 1 for index, row in enumerate(rows)}
+        standings_by_team = {row.team_id: row for row in rows}
+
+        for team_id in league.teams:
+            team = teams_by_id.get(team_id)
+            if not team or not team.coach_id:
+                continue
+            coach = coaches_by_id.get(str(team.coach_id))
+            if not coach:
+                continue
+
+            if int(team.coach_tenure_games or 0) == 0 and int(team.coach_grace_games_left or 0) == 0:
+                standings_row = standings_by_team.get(team_id)
+                if standings_row:
+                    team.coach_tenure_games = int(standings_row.played or 0)
+                    team.coach_tenure_wins = int(standings_row.won or 0)
+                    await team.replace()
+
+            games = int(team.coach_tenure_games or 0)
+            wins = int(team.coach_tenure_wins or 0)
+            if games < COACH_SACK_MIN_GAMES:
+                continue
+            win_rate = wins / games if games else 1.0
+            if win_rate > COACH_SACK_MAX_WIN_RATE:
+                continue
+
+            goal = season_goal(team.division, team.prestige)
+            position = position_by_team.get(team_id, size)
+            if goal == "promotion":
+                on_target = position <= max(2, round(size * 0.2))
+            else:
+                on_target = position <= goal_target_position(goal, size)
+            if on_target:
+                continue
+
+            if move_counts.get(str(coach.id), 0) >= MAX_COACH_MOVES_PER_SEASON:
+                continue
+            # (a busca de plano de troca e cara/recursiva e nao e necessaria
+            # aqui: fill_coach_vacancies sempre resolve a vaga no final, com
+            # fallback para hire_any_available_coach quando nao ha troca.)
+
+            to_fire.append((team, coach, {
+                "team_id": team_id, "team_name": team.name, "coach_name": coach.name,
+                "games": games, "wins": wins, "win_rate": round(win_rate, 3), "position": position,
+            }))
+
+    # Contrata direto um treinador livre (sem a busca recursiva de troca entre
+    # clubes, cara/exponencial com muitas vagas simultaneas): a propria regra
+    # pede "o treinador livre assume", nao uma cadeia de trocas.
+    dismissed = []
+    excluded_ids: set[str] = set()
+    for team, coach, info in to_fire:
+        await _fire_manager(team, coach, 0, season)
+        excluded_ids.add(str(coach.id))
+        dismissed.append(info)
+
+    for team, coach, info in to_fire:
+        team = await get_in_world(Team, info["team_id"], world_id)
+        if not team or team.coach_id:
+            continue
+        new_coach = await hire_available_coach(team, str(coach.id)) or await hire_any_available_coach(team, str(coach.id))
+        if not new_coach:
+            info["new_coach_name"] = None
+            continue
+        team.coach_id = str(new_coach.id)
+        team.current_formation = str(getattr(new_coach.preferred_formation, "value", new_coach.preferred_formation))
+        team.coach_grace_games_left = 3
+        team.coach_tenure_games = 0
+        team.coach_tenure_wins = 0
+        team.ultimatum_games_left = None
+        await team.replace()
+        new_coach.available = False
+        new_coach.is_user_manager = False
+        new_coach.unemployed_seasons = 0
+        await new_coach.replace()
+        await append_coach_history(team, None, new_coach, "coach_hired", 0, season)
+        await _broadcast_manager_news(world_id, 0, "Contratação", f"{team.name} anuncia {new_coach.name}.")
+        info["new_coach_name"] = new_coach.name
+
+    return dismissed

@@ -728,6 +728,9 @@ async def simulate_user_match(league_id: str, req: SimulateUserMatchRequest):
     if not league:
         raise HTTPException(404, "Liga nÃ£o encontrada")
 
+    from services.manager_service import backfill_and_review_coach_tenure
+    await backfill_and_review_coach_tenure(req.world_id, league.season)
+
     career_save = await GameSave.find_one(GameSave.world_id == req.world_id) if req.world_id != "legacy" else None
     if career_save and not career_save.manager_employed:
         raise HTTPException(409, "Você está sem clube. Aceite uma proposta para comandar uma partida.")

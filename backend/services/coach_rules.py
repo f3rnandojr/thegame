@@ -33,3 +33,19 @@ def coach_accepts_offer(team_prestige: int, coach_reputation: int, unemployed_se
     return max(0, min(100, int(team_prestige or 0))) >= max(0, min(100, int(coach_reputation or 0))) - margin
 LOSS_STREAK_ALERT_THRESHOLD = 4
 
+# Demissao por mau aproveitamento: so conta os jogos do treinador atual (tenure).
+COACH_SACK_MIN_GAMES = 10
+COACH_SACK_MAX_WIN_RATE = 0.10
+
+# Classificacao de porte do clube por prestige (usada em season_goal()).
+GOAL_BIG_PRESTIGE_MIN = 70
+GOAL_MEDIUM_PRESTIGE_MIN = 45
+
+# Meta (posicao maxima aceitavel) por porte, calibrada para ligas de 10 times:
+# grande ate 4o, medio ate 7o, pequeno so precisa nao cair (ate 8o).
+GOAL_TARGET_POSITION_10 = {
+    "title": 4,
+    "mid_table": 7,
+    "avoid_relegation": 8,
+}
+
