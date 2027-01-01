@@ -130,6 +130,8 @@ class Player(WorldDocument):
     suspended_until_round: int = 0
     suspension_reason: str = ""
     listed_for_loan: bool = False
+    loan_listed_manual: bool = False
+    joined_team_at:    Optional[datetime] = None
     listed_for_transfer: bool = False
     market_status: Optional[str] = None
 

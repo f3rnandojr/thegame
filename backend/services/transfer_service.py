@@ -10,8 +10,11 @@ from models.transaction import Transaction
 from models.transfer_proposal import TransferProposal
 from models.user_team import UserTeam
 from models.game_state import GameState
+from models.league import League
 from services.world_scope import get_in_world
-from services.contract_rules import free_agent_offer_score, should_loan_for_low_minutes, _team_games_in_season
+from services.contract_rules import (
+    free_agent_offer_score, CONTRACT_LOAN_PRIORITY_MAX_AGE, CONTRACT_GOOD_RATING,
+)
 from services.europe_lab_service import EUROPE_COUNTRIES
 
 
@@ -36,6 +39,57 @@ async def _game_date(world_id: str) -> datetime:
     return preseason_start_date + timedelta(days=max(0, state.current_day - 1))
 
 
+async def _season_start_date(world_id: str) -> datetime:
+    """Inicio da temporada (mesma formula de _game_date), usado como data de
+    chegada default quando Player.joined_team_at nao foi registrado."""
+    state = await GameState.find_one(GameState.world_id == world_id)
+    year = state.current_season if state else datetime.utcnow().year
+    return datetime(year, 4, 1)
+
+
+async def _team_match_dates(world_id: str, season: int) -> dict:
+    """Datas dos jogos ja disputados por time na temporada (para contar jogos
+    desde a chegada do jogador ao clube atual)."""
+    leagues = await League.find(League.world_id == world_id, League.season == str(season)).to_list()
+    dates: dict[str, list[datetime]] = {}
+    for league in leagues:
+        for round_item in league.rounds or []:
+            for match in round_item.matches or []:
+                if not match.played:
+                    continue
+                dates.setdefault(match.home_team_id, []).append(match.scheduled_date)
+                dates.setdefault(match.away_team_id, []).append(match.scheduled_date)
+    return dates
+
+
+def _games_since(team_dates: list, since: datetime) -> int:
+    return sum(1 for d in team_dates if d >= since)
+
+
+def _usage_since_arrival(stats, season: int, since: datetime, games_since: int):
+    """(jogos, nota media, uso) considerando so jogos desde a chegada ao clube
+    atual -- como joined_team_at marca a troca de time, entradas do
+    match_history a partir dessa data ja sao necessariamente pelo clube atual."""
+    entries = [
+        e for e in (stats.match_history if stats else [])
+        if (e.season == season or (e.season is None and e.date.year == season)) and e.date >= since
+    ]
+    matches = len(entries)
+    minutes = sum(int(e.minutes_played or 0) for e in entries)
+    rating = (
+        sum(float(e.rating or 0) * int(e.minutes_played or 0) for e in entries) / minutes
+        if minutes else (sum(float(e.rating or 0) for e in entries) / matches if matches else 0.0)
+    )
+    usage = min(1.0, minutes / (max(1, games_since) * 90)) if games_since > 0 else 0.0
+    return matches, round(rating, 2), usage
+
+
+def _club_top_n_rank(player: Player, club_roster: list) -> int | None:
+    """Posicao (0-indexado) do jogador no elenco do proprio clube, por overall."""
+    ranked = sorted(club_roster, key=lambda p: float(p.overall or 0), reverse=True)
+    return next((i for i, p in enumerate(ranked) if str(p.id) == str(player.id)), None)
+
+
 # --- Regras de mercado (compra/venda entre clubes de IA) ---
 NEED_MIN_SAME_POSITION = 2
 NEED_YOUNG_AGE_LIMIT = 23
@@ -57,6 +111,9 @@ LOAN_PRESTIGE_GAP = 8
 LOAN_OVERALL_TOP_N = 14
 LOAN_OVERALL_GAP = 8
 LOAN_COLLECTION_DAYS = 3
+LOAN_TOP_N_SQUAD = 14
+LOAN_MIN_TEAM_GAMES_SINCE_ARRIVAL = 5
+LOAN_REEVAL_USAGE_THRESHOLD = 0.40
 # (mes_inicio, dia_inicio, mes_fim, dia_fim), por mercado.
 LOAN_WINDOWS_EUROPE = [(7, 1, 8, 31), (1, 1, 1, 31)]
 LOAN_WINDOWS_DEFAULT = [(4, 1, 4, 30), (9, 1, 9, 15)]
@@ -122,17 +179,82 @@ class TransferService:
             if exclude_team_id and str(team.id) == str(exclude_team_id):
                 continue
             roster = by_team.get(str(team.id), [])
+            top_n_ids = {
+                str(p.id) for p in sorted(roster, key=lambda p: float(p.overall or 0), reverse=True)[:LOAN_TOP_N_SQUAD]
+            }
             by_position: dict[str, list[Player]] = {}
             for player in roster:
                 by_position.setdefault(TransferService._position_value(player.position), []).append(player)
             for position_players in by_position.values():
                 ranked = sorted(position_players, key=lambda p: float(p.overall or 0), reverse=True)
                 for player in ranked[LOAN_SEED_EXCLUDE_TOP_N:]:
-                    if int(player.age or 0) <= LOAN_SEED_MAX_AGE and not player.listed_for_loan:
+                    if str(player.id) in top_n_ids:
+                        continue
+                    if int(player.age or 0) <= LOAN_SEED_MAX_AGE and not player.listed_for_loan and not player.loan_listed_manual:
                         player.listed_for_loan = True
                         await player.replace()
                         marked += 1
         return marked
+
+    @staticmethod
+    async def reevaluate_loan_listings(world_id: str, player_ids: list[str] | None = None) -> dict:
+        """Retira listed_for_loan de quem entrou no top LOAN_TOP_N_SQUAD do
+        elenco ou atingiu LOAN_REEVAL_USAGE_THRESHOLD de uso desde a chegada
+        ao clube atual. Roda todo mes e apos transferencia/emprestimo (com
+        player_ids restrito ao jogador movido); nunca mexe em quem foi listado
+        manualmente (loan_listed_manual)."""
+        state = await GameState.find_one(GameState.world_id == world_id)
+        season = state.current_season if state else datetime.utcnow().year
+        query = {
+            "world_id": world_id,
+            "listed_for_loan": True,
+            "loan_listed_manual": {"$ne": True},
+            "owner_team_id": None,
+            "status": PlayerStatus.CONTRATADO.value,
+        }
+        if player_ids:
+            from bson import ObjectId
+            query["_id"] = {"$in": [ObjectId(pid) for pid in player_ids if ObjectId.is_valid(pid)]}
+        listed = await Player.find(query).to_list()
+        if not listed:
+            return {"removed": 0, "kept": 0}
+
+        team_ids = {p.team_id for p in listed if p.team_id}
+        roster_by_team: dict[str, list[Player]] = {}
+        for team_id in team_ids:
+            roster_by_team[team_id] = await Player.find(
+                Player.world_id == world_id, Player.team_id == team_id, Player.owner_team_id == None,
+            ).to_list()
+
+        stats_by_player = {
+            s.player_id: s
+            for s in await PlayerStats.find({
+                "world_id": world_id,
+                "player_id": {"$in": [str(p.id) for p in listed]},
+            }).to_list()
+            if s.player_id
+        }
+        team_match_dates = await _team_match_dates(world_id, season)
+        default_arrival = await _season_start_date(world_id)
+
+        removed, kept = 0, 0
+        for player in listed:
+            club_roster = roster_by_team.get(player.team_id, [])
+            rank = _club_top_n_rank(player, club_roster)
+            in_top_n = rank is not None and rank < LOAN_TOP_N_SQUAD
+
+            since = player.joined_team_at or default_arrival
+            games_since = _games_since(team_match_dates.get(str(player.team_id), []), since)
+            _, _, usage = _usage_since_arrival(stats_by_player.get(str(player.id)), season, since, games_since)
+            reached_usage = usage >= LOAN_REEVAL_USAGE_THRESHOLD
+
+            if in_top_n or reached_usage:
+                player.listed_for_loan = False
+                await player.replace()
+                removed += 1
+            else:
+                kept += 1
+        return {"removed": removed, "kept": kept}
 
     @staticmethod
     async def _close_loan_notifications(proposal: TransferProposal, status: str, message: str):
@@ -745,15 +867,29 @@ class TransferService:
             for stats in await PlayerStats.find(PlayerStats.world_id == world_id).to_list()
             if stats.player_id
         }
-        games_by_team = await _team_games_in_season(world_id, market_season)
+        team_match_dates = await _team_match_dates(world_id, market_season)
+        default_arrival = await _season_start_date(world_id)
         for player in players:
-            if player.team_id and str(player.team_id) != str(user_team_id or "") and not player.listed_for_loan:
-                if should_loan_for_low_minutes(
-                    player,
-                    stats_by_player_id.get(str(player.id)),
-                    market_season,
-                    games_by_team.get(str(player.team_id), 0),
-                ):
+            if (
+                player.team_id and str(player.team_id) != str(user_team_id or "")
+                and not player.listed_for_loan and not player.loan_listed_manual
+            ):
+                club_roster = players_by_team.get(player.team_id, [])
+                rank = _club_top_n_rank(player, club_roster)
+                if rank is not None and rank < LOAN_TOP_N_SQUAD:
+                    continue
+                since = player.joined_team_at or default_arrival
+                games_since = _games_since(team_match_dates.get(str(player.team_id), []), since)
+                if games_since < LOAN_MIN_TEAM_GAMES_SINCE_ARRIVAL:
+                    continue
+                if int(player.age or 0) > CONTRACT_LOAN_PRIORITY_MAX_AGE:
+                    continue
+                matches, rating, usage = _usage_since_arrival(
+                    stats_by_player_id.get(str(player.id)), market_season, since, games_since,
+                )
+                low_minutes = usage < LOAN_REEVAL_USAGE_THRESHOLD
+                good_enough = rating >= CONTRACT_GOOD_RATING if matches > 0 else True
+                if low_minutes and good_enough:
                     player.listed_for_loan = True
                     await player.replace()
 
@@ -1383,6 +1519,7 @@ class TransferService:
         await TransferService._add_player_to_team(player, to_team)
         player.owner_team_id = str(from_team.id)
         player.team_id = str(to_team.id)
+        player.joined_team_at = await _game_date(world_id)
         player.status = PlayerStatus.EMPRESTADO
         player.loan_end = await _season_end_date(world_id)
         player.listed_for_loan = False
@@ -1442,6 +1579,7 @@ class TransferService:
             await TransferService._add_player_to_team(player, to_team)
             player.owner_team_id = str(from_team.id)
             player.team_id = str(to_team.id)
+            player.joined_team_at = await _game_date(proposal.world_id)
             player.status = PlayerStatus.EMPRESTADO
             player.loan_end = await _season_end_date(proposal.world_id)
             await player.replace()
@@ -1515,6 +1653,7 @@ class TransferService:
             await TransferService._add_player_to_team(player, to_team)
             player.team_id = str(to_team.id)
             player.owner_team_id = None
+            player.joined_team_at = await _game_date(proposal.world_id)
             player.status = PlayerStatus.CONTRATADO
             offered_salary = int(offer_details.get("offered_salary") or 0)
             if offered_salary > int(player.salary or 0):
@@ -1523,6 +1662,8 @@ class TransferService:
             if years > 0:
                 player.contract_end = datetime(datetime.utcnow().year + years, 12, 31)
             await player.replace()
+            if player.listed_for_loan:
+                await TransferService.reevaluate_loan_listings(proposal.world_id, [str(player.id)])
             await from_team.replace()
             await to_team.replace()
             now = await _game_date(proposal.world_id)
@@ -1579,6 +1720,7 @@ class TransferService:
 
             player.team_id = str(to_team.id)
             player.owner_team_id = None
+            player.joined_team_at = await _game_date(proposal.world_id)
             player.status = PlayerStatus.CONTRATADO
             player.salary = salary
             player.signing_bonus_total = signing_bonus

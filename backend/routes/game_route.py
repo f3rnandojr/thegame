@@ -736,6 +736,11 @@ async def advance_day(user_id: str = "default", world_id: str = "legacy"):
         if month_key != state.last_finance_month:
             state.last_finance_month = month_key
             await process_monthly_finances(world_id, current_date)
+        # Reavaliacao mensal da lista de emprestimos (retira quem entrou no
+        # top do elenco ou atingiu uso alto desde a chegada ao clube).
+        if month_key != state.last_loan_reeval_month:
+            state.last_loan_reeval_month = month_key
+            await TransferService.reevaluate_loan_listings(world_id)
         # Folha semanal dos clubes europeus (jogadores+tecnico+staff+base),
         # toda segunda-feira; sul-americanos continuam so no fechamento mensal.
         if current_date.weekday() == 0:

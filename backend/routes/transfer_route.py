@@ -90,6 +90,7 @@ async def set_listed_for_loan(player_id: str, req: ListedForLoanRequest):
     if player.owner_team_id:
         raise HTTPException(400, "Jogador ja emprestado nao pode ser listado")
     player.listed_for_loan = bool(req.listed)
+    player.loan_listed_manual = bool(req.listed)
     await player.replace()
     return {"player_id": str(player.id), "listed_for_loan": player.listed_for_loan}
 

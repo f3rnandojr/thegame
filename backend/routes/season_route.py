@@ -148,6 +148,7 @@ async def apply_roster_contract_rollover(next_season: str, world_id: str):
             player.team_id = owner_team_id
             player.owner_team_id = None
             player.loan_end = None
+            player.joined_team_at = season_start
             player.status = PlayerStatus.CONTRATADO
             await player.replace()
             await add_player_to_team_bench(player_id, owner_team_id, world_id)
