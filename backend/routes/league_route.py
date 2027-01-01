@@ -642,6 +642,11 @@ async def simulate_league_round_matches(
             # tatica forcada no intervalo) que partidas normais de CPU nao
             # tem no codigo original.
             "_lab_context": {"players_by_id": cache.players, "coaches_by_team_id": cache.coaches},
+            # nenhuma tela mostra replay/posicoes de partida de CPU (so
+            # placar, eventos para estatisticas e log) - pular o snapshot
+            # poupa a maior parte do tempo de motor sem mudar evento,
+            # estatistica, lesao ou cartao algum.
+            "_skip_positions_snapshot": True,
         }
         events, score, analysis, player_ratings, stamina_snapshots, pass_stats, opp_state = \
             await simulate_match(home, away, instructions)

@@ -694,6 +694,11 @@ async def simulate_match(home_team, away_team, match_instructions: dict | None =
     lab_context = instructions.get("_lab_context")
     cached_players = (lab_context or {}).get("players_by_id") or {}
     cached_coaches = (lab_context or {}).get("coaches_by_team_id") or {}
+    # Partidas CPU x CPU nao tem replay visual em nenhuma tela (so placar,
+    # eventos para estatisticas e o log). Pular o snapshot de posicoes poupa
+    # a maior parte do tempo de motor sem mudar evento, estatistica, lesao ou
+    # cartao algum.
+    skip_positions = instructions.get("_skip_positions_snapshot") is True
 
     if lab_context:
         def cached_roster(player_ids):
@@ -1067,9 +1072,8 @@ async def simulate_match(home_team, away_team, match_instructions: dict | None =
                 px = base_x + phase_shift(side, line, attacking, ball_x) + (ball_x - base_x) * ball_pull
                 py = vertical_compactness(base_y, ball_y, line, attacking)
                 px = clamp_player_x(side, p, px, attacking)
-                active_player_can_reach_ball = (
-                    movement_bounds(side, p, attacking)[0] <= ball_x <= movement_bounds(side, p, attacking)[1]
-                )
+                p_move_low, p_move_high = movement_bounds(side, p, attacking)
+                active_player_can_reach_ball = p_move_low <= ball_x <= p_move_high
                 if p.name == active_name and active_player_can_reach_ball:
                     px = clamp_player_x(side, p, ball_x, attacking)
                     py = ball_y
@@ -1091,7 +1095,7 @@ async def simulate_match(home_team, away_team, match_instructions: dict | None =
         nonlocal event_sequence
         if x is None or y is None:
             x, y = pitch_point(team, zone, player)
-        player_positions = player_positions_snapshot(team, zone, x, y, player)
+        player_positions = [] if skip_positions else player_positions_snapshot(team, zone, x, y, player)
         event_sequence += 1
         events.append(MatchEvent(
             minute=minute, type=etype, team=team, zone=zone,
@@ -1140,7 +1144,7 @@ async def simulate_match(home_team, away_team, match_instructions: dict | None =
             target_x=target_x,
             target_y=target_y,
             event_index=event_sequence + 1,
-            player_positions=player_positions_snapshot(team, zone, x, y, player),
+            player_positions=[] if skip_positions else player_positions_snapshot(team, zone, x, y, player),
             calculation_log=calc_log,
         ))
         event_sequence += 1
