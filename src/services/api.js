@@ -119,6 +119,7 @@ export const transferAPI = {
   setListedForLoan: (playerId, listed, worldId) =>
     api.post(`/transfers/players/${normalizeId(playerId)}/listed-for-loan`, { listed, world_id: worldId || 'legacy' }),
   listProposals: (worldId, limit) => api.get('/transfers/proposals', { params: { world_id: worldId || 'legacy', limit: limit || 50 } }),
+  loanWindow: (params = {}) => api.get('/transfers/loan-window', { params }),
 }
 
 export const gameAPI = {

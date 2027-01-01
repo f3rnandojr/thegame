@@ -727,6 +727,7 @@ async def advance_day(user_id: str = "default", world_id: str = "legacy"):
         state.current_day += 1
         if state.current_phase == "preseason" and _game_current_date(state) >= datetime(state.current_season, 4, 1):
             state.current_phase = "season"
+            await TransferService.seed_initial_loan_list(world_id, user_team_id)
         current_date = _game_current_date(state)
 
         # Financas mensais so na virada do mes, nunca a cada dia.
@@ -757,6 +758,7 @@ async def advance_day(user_id: str = "default", world_id: str = "legacy"):
                 state.current_day, world_id=world_id, country=europe_country,
             )
         due_proposals += await TransferService.resolve_pending_proposals(state.current_day, world_id=world_id)
+        due_proposals += await TransferService.resolve_loan_offers(state.current_day, world_id=world_id)
         _mark("market", t0)
 
         t0 = time.perf_counter()

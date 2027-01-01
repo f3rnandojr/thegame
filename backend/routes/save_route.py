@@ -268,6 +268,7 @@ async def select_save_team(save_id: str, req: SelectSaveTeamRequest):
     manager = await appoint_user_manager(save, team, save.current_round, "appointed" if not save.manager_history else "accepted_job")
     if not manager:
         raise HTTPException(409, "A mudança não atende às regras de atratividade ou ao limite de trocas do treinador.")
+    is_first_pick = user_team is None
     if user_team:
         user_team.team_id = req.team_id
         user_team.updated_at = datetime.utcnow()
@@ -277,6 +278,9 @@ async def select_save_team(save_id: str, req: SelectSaveTeamRequest):
     save.updated_at = datetime.utcnow()
     await save.replace()
     await _notify_season_sponsorship_summary(save.world_id, str(team.id), team.name, save.season)
+    if is_first_pick:
+        from services.transfer_service import TransferService
+        await TransferService.seed_initial_loan_list(save.world_id, req.team_id)
     return serialize_save(save)
 
 

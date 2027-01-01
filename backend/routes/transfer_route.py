@@ -70,6 +70,16 @@ async def list_proposals(world_id: str = "legacy", limit: int = 50):
     return result
 
 
+@router.get("/loan-window")
+async def loan_window_status(world_id: str = "legacy", country: Optional[str] = None):
+    from services.transfer_service import TransferService, _game_date, EUROPE_COUNTRIES
+    is_europe = (country or "") in EUROPE_COUNTRIES
+    current = await _game_date(world_id)
+    is_open = TransferService._is_loan_window_open(current, is_europe)
+    next_open = await TransferService.next_loan_window_open(world_id, is_europe)
+    return {"open": is_open, "next_open": next_open.isoformat() if next_open else None}
+
+
 @router.post("/players/{player_id}/listed-for-loan")
 async def set_listed_for_loan(player_id: str, req: ListedForLoanRequest):
     player = await get_in_world(Player, player_id, req.world_id)
@@ -212,9 +222,14 @@ async def search_players(
         query["position"] = position
     if status:
         status = status.lower()
-        if status not in {s.value for s in PlayerStatus}:
+        if status == "disponivel_emprestimo":
+            query["listed_for_loan"] = True
+            query["owner_team_id"] = None
+            query["status"] = PlayerStatus.CONTRATADO.value
+        elif status not in {s.value for s in PlayerStatus}:
             raise HTTPException(status_code=400, detail="Status invalido")
-        query["status"] = status
+        else:
+            query["status"] = status
     if name:
         query["name"] = {"$regex": re.escape(name), "$options": "i"}
     query["overall"] = {"$gte": overall_min, "$lte": overall_max}
@@ -222,6 +237,13 @@ async def search_players(
         query["team_id"] = {"$ne": exclude_team_id}
 
     players = await Player.find(query).sort("-overall", "name").to_list()
+
+    from models.player_stats import PlayerStats
+    player_ids = [str(p.id) for p in players]
+    stats_by_player = {
+        s.player_id: s
+        for s in await PlayerStats.find({"player_id": {"$in": player_ids}, "world_id": world_id}).to_list()
+    }
 
     team_cache: dict[str, Optional[Team]] = {}
     result = []
@@ -252,6 +274,9 @@ async def search_players(
             "team_id": p.team_id,
             "team_name": team_name,
             "team_country": team_country,
+            "listed_for_loan": bool(p.listed_for_loan),
+            "moral": p.moral,
+            "minutes_played": (stats_by_player.get(str(p.id)).season_stats.minutes_played if stats_by_player.get(str(p.id)) else 0),
             "attributes": p.attributes.dict(),
         })
 

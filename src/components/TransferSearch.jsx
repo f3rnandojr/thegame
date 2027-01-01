@@ -2,6 +2,7 @@
 import { teamsAPI, transferAPI } from '../services/api'
 import FlagBadge from './FlagBadge'
 import { isWeeklyWageCountry, displayWage, wageToMonthly } from '../utils/wages'
+import { moraleLevel } from '../utils/morale'
 
 const POSITIONS = [
   { value: '', label: 'Todas as posições' },
@@ -21,6 +22,7 @@ const STATUS_OPTIONS = [
   { value: '', label: 'Todos' },
   { value: 'contratado', label: 'Contratados' },
   { value: 'emprestado', label: 'Emprestados' },
+  { value: 'disponivel_emprestimo', label: 'Disponíveis para empréstimo' },
   { value: 'livre', label: 'Jogadores Livres' },
 ]
 
@@ -177,6 +179,63 @@ function DropdownItem({ active, onClick, children }) {
   )
 }
 
+function ratingStars(value) {
+  const n = Number(value) || 0
+  if (n >= 85) return 5
+  if (n >= 80) return 4.5
+  if (n >= 76) return 4
+  if (n >= 72) return 3.5
+  if (n >= 68) return 3
+  if (n >= 64) return 2.5
+  if (n >= 60) return 2
+  return 1.5
+}
+
+function StarRating({ value }) {
+  const pct = (ratingStars(value) / 5) * 100
+  return (
+    <span title={String(Math.round(Number(value) || 0))} style={{ position: 'relative', display: 'inline-block', fontSize: 13, lineHeight: 1, letterSpacing: 1, cursor: 'default' }}>
+      <span style={{ color: 'rgba(255,255,255,0.14)' }}>★★★★★</span>
+      <span style={{ position: 'absolute', top: 0, left: 0, overflow: 'hidden', width: `${pct}%`, whiteSpace: 'nowrap', color: '#c9a227' }}>★★★★★</span>
+    </span>
+  )
+}
+
+const MARKET_PAGE_SIZE = 50
+
+const MARKET_COLUMNS = [
+  { key: 'name', label: 'Nome' },
+  { key: 'position', label: 'Pos.' },
+  { key: 'age', label: 'Idade' },
+  { key: 'nationality', label: 'País' },
+  { key: 'overall', label: 'Qualidade' },
+  { key: 'potential', label: 'Potencial' },
+  { key: 'minutes_played', label: 'Minutos' },
+  { key: 'moral', label: 'Moral' },
+  { key: 'market_value', label: 'Valor' },
+  { key: 'salary', label: 'Salário' },
+  { key: 'contract_end', label: 'Contrato' },
+  { key: 'team_name', label: 'Clube' },
+]
+
+function marketSortValue(p, key) {
+  switch (key) {
+    case 'name': return (p.name || '').toLowerCase()
+    case 'position': return p.position || ''
+    case 'age': return Number(p.age || 0)
+    case 'nationality': return p.nationality || ''
+    case 'overall': return Number(p.overall || 0)
+    case 'potential': return Number(p.potential || 0)
+    case 'minutes_played': return Number(p.minutes_played || 0)
+    case 'moral': return Number(p.moral || 0)
+    case 'market_value': return Number(p.market_value || 0)
+    case 'salary': return Number(p.salary || 0)
+    case 'contract_end': return p.contract_end ? new Date(p.contract_end).getTime() : 0
+    case 'team_name': return (p.team_name || '').toLowerCase()
+    default: return 0
+  }
+}
+
 function ClubCell({ name, logo }) {
   if (!name) return <span>—</span>
   return (
@@ -216,6 +275,10 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyLoaded, setHistoryLoaded] = useState(false)
   const [userTeamCountry, setUserTeamCountry] = useState('')
+  const [expandedPlayerId, setExpandedPlayerId] = useState(null)
+  const [marketSort, setMarketSort] = useState({ key: 'overall', dir: -1 })
+  const [marketPage, setMarketPage] = useState(1)
+  const [loanWindow, setLoanWindow] = useState({ open: true, next_open: null })
 
   const [histLeagues, setHistLeagues] = useState([])
   const [histSeasons, setHistSeasons] = useState([])
@@ -233,6 +296,13 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
       .then(res => setUserTeamCountry(res.data?.country || ''))
       .catch(() => setUserTeamCountry(''))
   }, [userTeamId, worldId])
+
+  useEffect(() => {
+    if (!userTeamCountry) return
+    transferAPI.loanWindow({ world_id: worldId || 'legacy', country: userTeamCountry })
+      .then(res => setLoanWindow(res.data || { open: false, next_open: null }))
+      .catch(() => {})
+  }, [userTeamCountry, worldId])
 
   function normalizeId(id) {
     if (!id) return ''
@@ -260,11 +330,15 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
       setResults(Array.isArray(res.data) ? res.data : [])
       setSearched(true)
       setSelectedPlayer(null)
+      setExpandedPlayerId(null)
+      setMarketPage(1)
     } catch (err) {
       console.error('Erro ao buscar transferencias:', err)
       setResults([])
       setSearched(true)
       setSelectedPlayer(null)
+      setExpandedPlayerId(null)
+      setMarketPage(1)
       setError('Nao foi possivel buscar jogadores com esses filtros.')
     } finally {
       setLoading(false)
@@ -569,132 +643,163 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
         )}
       </form>
 
-      {/* Results + Detail */}
-      <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
-        {/* Table */}
-        <div style={{ flex: 1, background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8, overflow: 'hidden' }}>
-          <div style={{ padding: '14px 16px', borderBottom: '1px solid rgba(255,255,255,0.06)', fontFamily: 'var(--font-display)', fontSize: 11, color: 'var(--text-muted)', letterSpacing: '0.1em' }}>
-            RESULTADOS {searched ? `(${results.length} jogadores)` : ''}
-          </div>
+      {/* Resultados: mesmas colunas e linha expansivel do Elenco */}
+      {(() => {
+        const sorted = [...results].sort((a, b) => {
+          const av = marketSortValue(a, marketSort.key)
+          const bv = marketSortValue(b, marketSort.key)
+          if (typeof av === 'string') return av.localeCompare(bv) * marketSort.dir
+          return (av - bv) * marketSort.dir
+        })
+        const totalPages = Math.max(1, Math.ceil(sorted.length / MARKET_PAGE_SIZE))
+        const page = Math.min(marketPage, totalPages)
+        const pageItems = sorted.slice((page - 1) * MARKET_PAGE_SIZE, page * MARKET_PAGE_SIZE)
+        const toggleSort = key => setMarketSort(s => (s.key === key ? { key, dir: -s.dir } : { key, dir: 1 }))
+        const canRequestLoan = p => p.listed_for_loan && !isFreeAgent(p) && loanWindow.open
+        const loanButtonTitle = p => {
+          if (!p.listed_for_loan) return 'Jogador nao esta disponivel para emprestimo'
+          if (!loanWindow.open) {
+            return loanWindow.next_open
+              ? `Janela fechada. Abre em ${formatContractEnd(loanWindow.next_open)}`
+              : 'Janela de emprestimos fechada'
+          }
+          return ''
+        }
 
-          {!searched && (
-            <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              Use os filtros acima e clique em Buscar
+        return (
+          <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8, overflow: 'hidden' }}>
+            <div style={{ padding: '14px 16px', borderBottom: '1px solid rgba(255,255,255,0.06)', fontFamily: 'var(--font-display)', fontSize: 11, color: 'var(--text-muted)', letterSpacing: '0.1em' }}>
+              RESULTADOS {searched ? `(${results.length} jogadores)` : ''}
             </div>
-          )}
 
-          {searched && results.length === 0 && (
-            <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              Nenhum jogador encontrado com esses filtros
-            </div>
-          )}
+            {!searched && (
+              <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+                Use os filtros acima e clique em Buscar
+              </div>
+            )}
 
-          {results.length > 0 && (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                  {['Nome', 'Pos', 'OVR', 'Time', 'Status'].map(h => (
-                    <th key={h} style={{ padding: '10px 16px', textAlign: 'left', fontFamily: 'var(--font-display)', fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase' }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {results.map(p => (
-                  <tr
-                    key={p.id}
-                    onClick={() => setSelectedPlayer(p)}
-                    style={{
-                      borderBottom: '1px solid rgba(255,255,255,0.04)',
-                      cursor: 'pointer',
-                      background: selectedPlayer?.id === p.id ? 'rgba(59,130,246,0.07)' : 'transparent',
-                      transition: 'background 0.12s',
-                    }}
-                    onMouseEnter={e => { if (selectedPlayer?.id !== p.id) e.currentTarget.style.background = 'rgba(255,255,255,0.03)' }}
-                    onMouseLeave={e => { if (selectedPlayer?.id !== p.id) e.currentTarget.style.background = 'transparent' }}
-                  >
-                    <td style={{ padding: '11px 16px', fontFamily: 'var(--font-display)', fontWeight: 700 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <FlagBadge code={p.nationality_code} nationality={p.nationality} />
-                        {p.name}
+            {searched && results.length === 0 && (
+              <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+                Nenhum jogador encontrado com esses filtros
+              </div>
+            )}
+
+            {results.length > 0 && (
+              <div style={{ overflowX: 'auto' }}>
+                <div style={{ minWidth: 1100 }}>
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: '220px 56px 64px 90px 100px 100px 90px 90px 110px 110px 100px 1fr',
+                    padding: '8px 16px', background: '#16161a',
+                    color: '#9aa0a6', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.08em',
+                  }}>
+                    {MARKET_COLUMNS.map(col => (
+                      <span key={col.key} onClick={() => toggleSort(col.key)} style={{ cursor: 'pointer', userSelect: 'none', paddingLeft: 4 }}>
+                        {col.label}{marketSort.key === col.key ? (marketSort.dir === 1 ? ' ▲' : ' ▼') : ''}
+                      </span>
+                    ))}
+                  </div>
+
+                  {pageItems.map((p, idx) => {
+                    const isExpanded = expandedPlayerId === p.id
+                    const zebraBg = idx % 2 === 0 ? '#101014' : '#0b0b0f'
+                    const morale = Number(p.moral ? p.moral * 10 : 65)
+                    return (
+                      <div key={p.id}>
+                        <div
+                          onClick={() => setExpandedPlayerId(isExpanded ? null : p.id)}
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '220px 56px 64px 90px 100px 100px 90px 90px 110px 110px 100px 1fr',
+                            alignItems: 'center', padding: '7px 16px',
+                            borderBottom: '1px solid rgba(255,255,255,0.04)',
+                            cursor: 'pointer', background: isExpanded ? '#1a1a1f' : zebraBg,
+                            fontSize: 13, color: '#e8e8ea',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                            <FlagBadge code={p.nationality_code} nationality={p.nationality} />
+                            <span style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</span>
+                            {p.listed_for_loan && (
+                              <span title="Disponivel para emprestimo" style={{ fontSize: 9, color: '#ffd740', border: '1px solid rgba(255,215,64,0.35)', borderRadius: 999, padding: '1px 5px', flexShrink: 0 }}>EMP</span>
+                            )}
+                          </div>
+                          <span style={{ color: '#9aa0a6' }}>{p.position}</span>
+                          <span style={{ color: '#9aa0a6' }}>{p.age ?? '-'}</span>
+                          <span style={{ color: '#9aa0a6' }}>{(p.nationality_code || '').toUpperCase() || '-'}</span>
+                          <span><StarRating value={p.overall} /></span>
+                          <span><StarRating value={p.potential} /></span>
+                          <span style={{ fontFamily: 'var(--font-display)' }}>{p.minutes_played > 0 ? p.minutes_played : '-'}</span>
+                          <span title={`${moraleLevel(morale).label} (${Math.round(morale)}%)`}>
+                            <span style={{ width: 36, height: 3, borderRadius: 999, background: 'rgba(255,255,255,0.1)', overflow: 'hidden', display: 'inline-block' }}>
+                              <span style={{ display: 'block', height: '100%', width: `${Math.max(0, Math.min(100, morale))}%`, background: moraleLevel(morale).color }} />
+                            </span>
+                          </span>
+                          <span style={{ fontFamily: 'var(--font-display)', whiteSpace: 'nowrap' }}>{formatCurrency(p.market_value)}</span>
+                          <span style={{ fontFamily: 'var(--font-display)', whiteSpace: 'nowrap' }}>{formatSalary(p.salary, p.team_country, playerSalaryIsBrazil(p))}/{salaryPeriodLabel(p.team_country)}</span>
+                          <span style={{ color: '#9aa0a6', whiteSpace: 'nowrap' }}>{formatContractEnd(p.contract_end)}</span>
+                          <span style={{ color: '#9aa0a6' }}>{p.team_name || 'Livre'}</span>
+                        </div>
+
+                        {isExpanded && (
+                          <div style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.04)', background: 'rgba(255,255,255,0.03)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                              {isFreeAgent(p) ? (
+                                <button onClick={e => { e.stopPropagation(); setSelectedPlayer(p); openProposal('free_agent') }} style={{ ...btnBase, padding: '7px 16px', fontSize: 11, background: '#3b82f6', color: '#fff', border: 'none' }}>
+                                  Realizar Proposta ao Jogador
+                                </button>
+                              ) : (
+                                <>
+                                  <button
+                                    disabled={!canRequestLoan(p)}
+                                    title={loanButtonTitle(p)}
+                                    onClick={e => { e.stopPropagation(); if (canRequestLoan(p)) { setSelectedPlayer(p); openProposal('loan') } }}
+                                    style={{
+                                      ...btnBase, padding: '7px 16px', fontSize: 11,
+                                      background: 'transparent', color: canRequestLoan(p) ? '#40c4ff' : 'var(--text-muted)',
+                                      borderColor: canRequestLoan(p) ? 'rgba(64,196,255,0.3)' : 'rgba(255,255,255,0.1)',
+                                      cursor: canRequestLoan(p) ? 'pointer' : 'not-allowed', opacity: canRequestLoan(p) ? 1 : 0.6,
+                                    }}
+                                  >
+                                    {loanWindow.open ? 'Solicitar empréstimo' : `Janela fecha · abre ${formatContractEnd(loanWindow.next_open)}`}
+                                  </button>
+                                  <button onClick={e => { e.stopPropagation(); setSelectedPlayer(p); openProposal('buy') }} style={{ ...btnBase, padding: '7px 16px', fontSize: 11, background: '#3b82f6', color: '#fff', border: 'none' }}>
+                                    Fazer proposta de compra
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8 }}>
+                              {ATTRS.map(([label, key]) => {
+                                const val = p.attributes?.[key]
+                                if (val == null) return null
+                                return (
+                                  <div key={key} style={{ background: 'rgba(0,0,0,0.22)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 6, padding: '8px 10px' }}>
+                                    <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 5 }}>{label}</div>
+                                    <div style={{ fontFamily: 'var(--font-display)', fontWeight: 900, fontSize: 18, color: attrColor(val) }}>{val}</div>
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        )}
                       </div>
-                    </td>
-                    <td style={{ padding: '11px 16px', color: 'var(--text-muted)', fontFamily: 'var(--font-display)' }}>{p.position}</td>
-                    <td style={{ padding: '11px 16px', color: '#3b82f6', fontFamily: 'var(--font-display)', fontWeight: 800 }}>{p.overall}</td>
-                    <td style={{ padding: '11px 16px', color: 'var(--text-muted)' }}>{p.team_name || 'Livre'}</td>
-                    <td style={{ padding: '11px 16px', color: statusColor(p.status), fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 11 }}>{statusLabel(p.status)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-
-        {/* Player detail panel */}
-        {selectedPlayer && (
-          <div style={{ width: 280, background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8, flexShrink: 0 }}>
-            <div style={{ padding: 16, borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 900, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {selectedPlayer.name}
-                  </div>
-                  <div style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 4 }}>
-                    {selectedPlayer.position} | OVR {selectedPlayer.overall} | {selectedPlayer.age} anos
-                  </div>
-                  <div style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 3 }}>
-                    {selectedPlayer.team_name || 'Sem clube'} | Contrato: {formatContractEnd(selectedPlayer.contract_end)}
-                  </div>
-                  <div style={{ fontSize: 12, marginTop: 3, color: 'var(--text-muted)' }}>
-                    Salário: {formatSalary(selectedPlayer.salary, selectedPlayer.team_country, playerSalaryIsBrazil(selectedPlayer))}/{salaryPeriodLabel(selectedPlayer.team_country)}
-                  </div>
-                  <div style={{ fontSize: 12, marginTop: 3, color: 'var(--text-muted)' }}>
-                    Valor de mercado: {formatCurrency(selectedPlayer.market_value)}
-                  </div>
+                    )
+                  })}
                 </div>
-                <button
-                  onClick={() => setSelectedPlayer(null)}
-                  style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 20, lineHeight: 1, padding: '0 0 0 8px', flexShrink: 0 }}
-                >
-                  ×
-                </button>
               </div>
-            </div>
+            )}
 
-            <div style={{ padding: 16, borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: 11, color: 'var(--text-muted)', letterSpacing: '0.1em', marginBottom: 10 }}>ATRIBUTOS</div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px 14px', fontSize: 12 }}>
-                {ATTRS.map(([label, key]) => {
-                  const val = selectedPlayer.attributes?.[key]
-                  if (val == null) return null
-                  return (
-                    <div key={key} style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>{label}</span>
-                      <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, color: attrColor(val) }}>{val}</span>
-                    </div>
-                  )
-                })}
+            {results.length > MARKET_PAGE_SIZE && (
+              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, padding: 14 }}>
+                <button disabled={page <= 1} onClick={() => setMarketPage(p => Math.max(1, p - 1))} style={{ ...btnBase, padding: '6px 14px', fontSize: 12, background: 'transparent', color: 'var(--text-muted)', opacity: page <= 1 ? 0.4 : 1 }}>‹ Anterior</button>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Página {page} de {totalPages}</span>
+                <button disabled={page >= totalPages} onClick={() => setMarketPage(p => Math.min(totalPages, p + 1))} style={{ ...btnBase, padding: '6px 14px', fontSize: 12, background: 'transparent', color: 'var(--text-muted)', opacity: page >= totalPages ? 0.4 : 1 }}>Próxima ›</button>
               </div>
-            </div>
-
-            <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {isFreeAgent(selectedPlayer) ? (
-                <button onClick={() => openProposal('free_agent')} style={{ ...btnBase, padding: '10px', background: '#3b82f6', color: '#ffffff', border: 'none', width: '100%' }}>
-                  Realizar Proposta ao Jogador
-                </button>
-              ) : (
-                <>
-                  <button onClick={() => openProposal('buy')} style={{ ...btnBase, padding: '10px', background: '#3b82f6', color: '#ffffff', border: 'none', width: '100%' }}>
-                    Fazer Proposta de Compra
-                  </button>
-                  <button onClick={() => openProposal('loan')} style={{ ...btnBase, padding: '10px', background: 'transparent', color: '#40c4ff', borderColor: 'rgba(64,196,255,0.3)', width: '100%' }}>
-                    Fazer Proposta de Empréstimo
-                  </button>
-                </>
-              )}
-            </div>
+            )}
           </div>
-        )}
-      </div>
+        )
+      })()}
         </>
       )}
 

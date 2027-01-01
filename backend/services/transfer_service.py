@@ -12,6 +12,16 @@ from models.user_team import UserTeam
 from models.game_state import GameState
 from services.world_scope import get_in_world
 from services.contract_rules import free_agent_offer_score, should_loan_for_low_minutes, _team_games_in_season
+from services.europe_lab_service import EUROPE_COUNTRIES
+
+
+async def _season_end_date(world_id: str) -> datetime:
+    """Fim da temporada do jogo (ano de GameState.current_season), usado no
+    loan_end -- antes usava datetime.utcnow().year (hora real), o que fazia o
+    retorno do emprestimo no rollover nunca disparar fora do ano corrente real."""
+    state = await GameState.find_one(GameState.world_id == world_id)
+    year = state.current_season if state else datetime.utcnow().year
+    return datetime(year, 12, 31)
 
 
 async def _game_date(world_id: str) -> datetime:
@@ -38,6 +48,19 @@ MIN_SQUAD_SIZE = 18
 MIN_GOALKEEPERS = 2
 REPLACEMENT_MAX_OVERALL_GAP = 3
 
+# --- Emprestimos (quem pega, seed automatico, limites, janela) ---
+LOAN_MAX_RECEIVED_PER_TEAM = 3
+LOAN_MAX_SENT_PER_TEAM = 6
+LOAN_SEED_MAX_AGE = 21
+LOAN_SEED_EXCLUDE_TOP_N = 3
+LOAN_PRESTIGE_GAP = 8
+LOAN_OVERALL_TOP_N = 14
+LOAN_OVERALL_GAP = 8
+LOAN_COLLECTION_DAYS = 3
+# (mes_inicio, dia_inicio, mes_fim, dia_fim), por mercado.
+LOAN_WINDOWS_EUROPE = [(7, 1, 8, 31), (1, 1, 1, 31)]
+LOAN_WINDOWS_DEFAULT = [(4, 1, 4, 30), (9, 1, 9, 15)]
+
 # --- Recusa do jogador por destino (prestige/moral/minutagem) ---
 PLAYER_VETERAN_AGE_EXEMPT = 32
 PLAYER_CONTRACT_MONTHS_EXEMPT = 6
@@ -51,6 +74,157 @@ PLAYER_SALARY_TOLERANCE = 0.20
 
 
 class TransferService:
+    @staticmethod
+    def _loan_windows_for(is_europe: bool) -> list[tuple[int, int, int, int]]:
+        return LOAN_WINDOWS_EUROPE if is_europe else LOAN_WINDOWS_DEFAULT
+
+    @staticmethod
+    def _is_loan_window_open(current_date: datetime, is_europe: bool = False) -> bool:
+        for start_month, start_day, end_month, end_day in TransferService._loan_windows_for(is_europe):
+            start = datetime(current_date.year, start_month, start_day)
+            end = datetime(current_date.year, end_month, end_day)
+            if start <= current_date <= end:
+                return True
+        return False
+
+    @staticmethod
+    async def next_loan_window_open(world_id: str, is_europe: bool = False) -> datetime | None:
+        current = await _game_date(world_id)
+        if TransferService._is_loan_window_open(current, is_europe):
+            return current
+        candidates = []
+        for start_month, start_day, _, _ in TransferService._loan_windows_for(is_europe):
+            candidate = datetime(current.year, start_month, start_day)
+            if candidate < current:
+                candidate = datetime(current.year + 1, start_month, start_day)
+            candidates.append(candidate)
+        return min(candidates) if candidates else None
+
+    @staticmethod
+    async def seed_initial_loan_list(world_id: str, exclude_team_id: str | None = None) -> int:
+        """Marca ate LOAN_SEED_MAX_AGE anos, fora dos LOAN_SEED_EXCLUDE_TOP_N
+        melhores da posicao no proprio elenco, como listed_for_loan=True.
+        Aditivo (nunca desmarca) -- a regra de poucos minutos roda em paralelo,
+        todo dia, em generate_cpu_market_activity. Nunca lista o time do
+        usuario (exclude_team_id)."""
+        teams = await Team.find(Team.world_id == world_id).to_list()
+        players = await Player.find(
+            Player.world_id == world_id,
+            Player.status == PlayerStatus.CONTRATADO,
+        ).to_list()
+        by_team: dict[str, list[Player]] = {}
+        for player in players:
+            if player.team_id and not player.owner_team_id:
+                by_team.setdefault(player.team_id, []).append(player)
+
+        marked = 0
+        for team in teams:
+            if exclude_team_id and str(team.id) == str(exclude_team_id):
+                continue
+            roster = by_team.get(str(team.id), [])
+            by_position: dict[str, list[Player]] = {}
+            for player in roster:
+                by_position.setdefault(TransferService._position_value(player.position), []).append(player)
+            for position_players in by_position.values():
+                ranked = sorted(position_players, key=lambda p: float(p.overall or 0), reverse=True)
+                for player in ranked[LOAN_SEED_EXCLUDE_TOP_N:]:
+                    if int(player.age or 0) <= LOAN_SEED_MAX_AGE and not player.listed_for_loan:
+                        player.listed_for_loan = True
+                        await player.replace()
+                        marked += 1
+        return marked
+
+    @staticmethod
+    async def _close_loan_notifications(proposal: TransferProposal, status: str, message: str):
+        notifications = await Notification.find({
+            "type": "transfer_offer",
+            "payload.proposal_id": str(proposal.id),
+            "world_id": proposal.world_id,
+        }).to_list()
+        for notification in notifications:
+            notification.status = status
+            notification.content = message
+            notification.updated_at = datetime.utcnow()
+            await notification.replace()
+
+    @staticmethod
+    async def resolve_loan_offers(current_day: int, world_id: str = "legacy") -> list[TransferProposal]:
+        """Fecha a janela de coleta (LOAN_COLLECTION_DAYS) das propostas de
+        emprestimo de jogadores de clubes de CPU: entre as ofertas recebidas,
+        escolhe o destino (mesmo pais com maior prestige; senao, maior
+        prestige entre as demais -- sem avaliar titular/reserva) e recusa as
+        demais. Propostas para jogadores do usuario ficam com o proprio
+        usuario (awaiting_user_decision) e nao entram aqui."""
+        proposals = await TransferProposal.find({
+            "world_id": world_id,
+            "offer_type": "loan",
+            "status": "pending",
+            "offer_details.loan_offer": True,
+            "resolves_at_day": {"$lte": current_day},
+        }).to_list()
+        if not proposals:
+            return []
+
+        groups: dict[str, list[TransferProposal]] = {}
+        for proposal in proposals:
+            groups.setdefault(proposal.player_id, []).append(proposal)
+
+        resolved: list[TransferProposal] = []
+        for player_id, group in groups.items():
+            player = await get_in_world(Player, player_id, world_id)
+            valid = [
+                p for p in group
+                if player and player.team_id == p.from_team_id
+                and not player.owner_team_id and player.status == PlayerStatus.CONTRATADO
+            ]
+            if not player or not valid:
+                for proposal in group:
+                    proposal.status = "refused"
+                    proposal.updated_at = datetime.utcnow()
+                    await proposal.replace()
+                    await TransferService._close_loan_notifications(proposal, "REJECTED", f"{player.name if player else 'Jogador'} nao esta mais disponivel para emprestimo.")
+                    resolved.append(proposal)
+                continue
+
+            from_team = await get_in_world(Team, player.team_id, world_id)
+            candidates = []
+            for proposal in valid:
+                to_team = await get_in_world(Team, proposal.to_team_id, world_id)
+                if to_team:
+                    candidates.append((proposal, to_team))
+            if not candidates:
+                for proposal in group:
+                    proposal.status = "refused"
+                    proposal.updated_at = datetime.utcnow()
+                    await proposal.replace()
+                    resolved.append(proposal)
+                continue
+
+            same_country = [(p, t) for p, t in candidates if from_team and t.country == from_team.country]
+            pool = same_country or candidates
+            winner_proposal, winner_team = max(pool, key=lambda item: int(item[1].prestige or 0))
+
+            result_status, result_message = await TransferService._decide_and_apply(winner_proposal, player, from_team, winner_team)
+            winner_proposal.status = result_status
+            winner_proposal.updated_at = datetime.utcnow()
+            await winner_proposal.replace()
+            await TransferService._close_loan_notifications(
+                winner_proposal, "ACCEPTED" if result_status == "accepted" else "REJECTED", result_message,
+            )
+            resolved.append(winner_proposal)
+
+            for proposal, to_team in candidates:
+                if str(proposal.id) == str(winner_proposal.id):
+                    continue
+                proposal.status = "refused"
+                proposal.updated_at = datetime.utcnow()
+                await proposal.replace()
+                await TransferService._close_loan_notifications(
+                    proposal, "REJECTED", f"{to_team.name} nao conseguiu {player.name}: outro clube levou o emprestimo.",
+                )
+                resolved.append(proposal)
+        return resolved
+
     @staticmethod
     def _position_value(position) -> str:
         return getattr(position, "value", str(position))
@@ -827,105 +1001,110 @@ class TransferService:
                 used_pairs.add((player_id, team_id))
                 break
 
-        loan_candidates = [
-            player
-            for player in players
-            if player.team_id
-            and (player.team_id != str(user_team_id) or player.listed_for_loan)
-            and player.status == PlayerStatus.CONTRATADO
-            and not player.owner_team_id
-        ]
-        random.shuffle(loan_candidates)
-        serie_b_teams = [team for team in cpu_teams if (team.division or 2) == 2]
+        market_is_europe = market_country in EUROPE_COUNTRIES
+        if TransferService._is_loan_window_open(await _game_date(world_id), market_is_europe):
+            # Dentro do mesmo mercado continental (Europa ou nao), clubes de
+            # outros paises tambem podem pegar emprestado -- nao so do pais
+            # do dono.
+            continental_teams = [
+                t for t in teams
+                if str(t.id) != str(user_team_id or "")
+                and ((t.country in EUROPE_COUNTRIES) == market_is_europe)
+            ]
+            received_counts: dict[str, int] = {}
+            sent_counts: dict[str, int] = {}
+            for player in players:
+                if player.owner_team_id:
+                    sent_counts[player.owner_team_id] = sent_counts.get(player.owner_team_id, 0) + 1
+                    if player.team_id:
+                        received_counts[player.team_id] = received_counts.get(player.team_id, 0) + 1
 
-        for team in serie_b_teams:
-            if len(created) >= available_slots:
-                break
+            existing_loan_deadlines: dict[str, int] = {}
+            for proposal in all_active_proposals:
+                if proposal.offer_type == "loan" and (proposal.offer_details or {}).get("loan_offer"):
+                    existing_loan_deadlines[proposal.player_id] = min(
+                        existing_loan_deadlines.get(proposal.player_id, proposal.resolves_at_day),
+                        proposal.resolves_at_day,
+                    )
 
-            roster = players_by_team.get(str(team.id), [])
-            profile = TransferService._transfer_profile(team)
-            selected_priority = TransferService._select_priority(profile)
-            scout = await TransferService._get_team_scout(team)
-            full_analysis = random.random() * 100 <= max(0, min(100, int(scout.judgement or 55)))
-            loan_pool = TransferService._apply_priority_filter(
-                sorted(loan_candidates, key=lambda p: (bool(p.listed_for_loan), float(p.overall or 0)), reverse=True),
-                selected_priority,
-            )
-            for player in loan_pool:
+            loan_candidates = [
+                player
+                for player in players
+                if player.team_id
+                and player.listed_for_loan
+                and player.status == PlayerStatus.CONTRATADO
+                and not player.owner_team_id
+            ]
+            random.shuffle(loan_candidates)
+
+            for player in loan_candidates:
                 if len(created) >= available_slots:
                     break
-                if player.team_id == str(team.id):
+                owner_team = next((candidate for candidate in teams if str(candidate.id) == player.team_id), None)
+                if not owner_team or (owner_team.country or market_country) != market_country:
                     continue
-                parent_team = next((candidate for candidate in teams if str(candidate.id) == player.team_id), None)
-                if not parent_team:
+                owner_roster = players_by_team.get(str(player.team_id), [])
+                if len(owner_roster) - 1 < MIN_SQUAD_SIZE:
                     continue
-                stats = stats_by_player_id.get(str(player.id))
-                if not TransferService._passes_profile_filter(player, stats, parent_team, team, profile):
-                    continue
-                if full_analysis and not TransferService._is_in_good_form(player, stats):
-                    continue
-                if not TransferService._team_needs_position(
-                    team,
-                    roster,
-                    TransferService._position_value(player.position),
-                    float(player.overall or 0),
-                ):
-                    continue
-
-                if (parent_team.country or market_country) != market_country:
-                    continue
-                is_user_player = str(parent_team.id) == str(user_team_id)
-                if not is_user_player and await TransferService._is_essential_player(player, parent_team):
+                if TransferService._position_value(player.position) == "GK":
+                    owner_goalkeepers = [p for p in owner_roster if TransferService._position_value(p.position) == "GK"]
+                    if len(owner_goalkeepers) - 1 < MIN_GOALKEEPERS:
+                        continue
+                if sent_counts.get(str(player.team_id), 0) >= LOAN_MAX_SENT_PER_TEAM:
                     continue
 
                 player_id = str(player.id)
-                team_id = str(team.id)
-                if (
-                    (player_id, team_id) in used_pairs
-                    or player_id in {pair[0] for pair in used_pairs}
-                    or _proposal_exists_fast(player_id, team_id)
-                    or _player_has_active_proposal_fast(player_id)
-                ):
-                    continue
+                is_user_owner = str(owner_team.id) == str(user_team_id)
+                deadline = existing_loan_deadlines.get(player_id, current_day + LOAN_COLLECTION_DAYS)
 
-                salary = int(player.salary or 0)
-                can_pay_full_salary = TransferService._can_absorb_salary(team, salary, roster)
-                wage_share = 1.0 if can_pay_full_salary else 0.5
-                offered_salary = round(salary * wage_share)
-                passes_filters, guard_reason = TransferService._passes_cpu_interest_filters(player, team, roster, offered_salary)
-                if not passes_filters:
-                    continue
-                proposal = TransferProposal(
-                    world_id=world_id,
-                    player_id=player_id,
-                    from_team_id=str(parent_team.id),
-                    to_team_id=team_id,
-                    offer_type="loan",
-                    status="awaiting_user_decision" if is_user_player else "pending",
-                    offer_details={
-                        "offered_value": 0,
-                        "offered_salary": offered_salary,
-                        "salary_share": wage_share,
-                        "contract_duration_years": 0,
-                        "cpu_initiated": True,
-                        "season": market_season,
-                        "need_position": TransferService._position_value(player.position),
-                        "need_reason": "serie_b_loan_full_scouting" if full_analysis else "serie_b_loan_bagre_flop_risk",
-                        "scout_judgement": scout.judgement,
-                        "scout_negotiation": scout.negotiation,
-                        "scout_full_analysis": full_analysis,
-                        "transfer_philosophy": profile.get("philosophy"),
-                        "preferred_market": profile.get("preferred_market"),
-                        "guard_result": guard_reason,
-                    },
-                    created_at_day=current_day,
-                    resolves_at_day=current_day + (10 if is_user_player else 2),
-                )
-                await proposal.insert()
-                await TransferService._create_pending_offer_notifications(proposal, current_day)
-                created.append(proposal)
-                used_pairs.add((player_id, team_id))
-                break
+                for team in continental_teams:
+                    if len(created) >= available_slots:
+                        break
+                    team_id = str(team.id)
+                    if team_id == str(player.team_id):
+                        continue
+                    if received_counts.get(team_id, 0) >= LOAN_MAX_RECEIVED_PER_TEAM:
+                        continue
+                    if int(team.prestige or 0) > int(owner_team.prestige or 0) - LOAN_PRESTIGE_GAP:
+                        continue
+                    if (player_id, team_id) in used_pairs or _proposal_exists_fast(player_id, team_id):
+                        continue
+
+                    roster = players_by_team.get(team_id, [])
+                    top14 = sorted((float(p.overall or 0) for p in roster), reverse=True)[:LOAN_OVERALL_TOP_N]
+                    avg_top14 = sum(top14) / len(top14) if top14 else 0.0
+                    if float(player.overall or 0) < avg_top14 - LOAN_OVERALL_GAP:
+                        continue
+
+                    salary = int(player.salary or 0)
+                    if not TransferService._can_absorb_salary(team, salary, roster):
+                        continue
+
+                    proposal = TransferProposal(
+                        world_id=world_id,
+                        player_id=player_id,
+                        from_team_id=str(owner_team.id),
+                        to_team_id=team_id,
+                        offer_type="loan",
+                        status="awaiting_user_decision" if is_user_owner else "pending",
+                        offer_details={
+                            "offered_value": 0,
+                            "offered_salary": salary,
+                            "salary_share": 1.0,
+                            "contract_duration_years": 0,
+                            "cpu_initiated": True,
+                            "loan_offer": True,
+                            "season": market_season,
+                            "need_position": TransferService._position_value(player.position),
+                        },
+                        created_at_day=current_day,
+                        resolves_at_day=deadline if not is_user_owner else current_day + 10,
+                    )
+                    await proposal.insert()
+                    await TransferService._create_pending_offer_notifications(proposal, current_day)
+                    created.append(proposal)
+                    used_pairs.add((player_id, team_id))
+                    received_counts[team_id] = received_counts.get(team_id, 0) + 1
 
         return created
 
@@ -1205,7 +1384,7 @@ class TransferService:
         player.owner_team_id = str(from_team.id)
         player.team_id = str(to_team.id)
         player.status = PlayerStatus.EMPRESTADO
-        player.loan_end = datetime(datetime.utcnow().year, 12, 31)
+        player.loan_end = await _season_end_date(world_id)
         player.listed_for_loan = False
         await player.replace()
         now = await _game_date(world_id)
@@ -1219,6 +1398,21 @@ class TransferService:
             type="credit", category="loan", description=f"Emprestimo de {player.name}",
             amount=0, date=now, reference_id=str(player.id), reference_type="player",
         ).insert()
+
+        siblings = await TransferProposal.find({
+            "world_id": world_id,
+            "offer_type": "loan",
+            "player_id": str(player.id),
+            "status": "awaiting_user_decision",
+        }).to_list()
+        for sibling in siblings:
+            if str(sibling.id) == str(proposal.id):
+                continue
+            sibling.status = "refused"
+            sibling.updated_at = datetime.utcnow()
+            await sibling.replace()
+            await TransferService._close_loan_notifications(sibling, "REJECTED", f"{player.name} foi emprestado para outro clube.")
+
         return "accepted", f"Voce aceitou o emprestimo. {player.name} foi para o {to_team.name} ate o fim da temporada."
 
     @staticmethod
@@ -1235,17 +1429,12 @@ class TransferService:
                 return "refused", "Jogador sem clube de origem para emprestimo."
             if player.status != PlayerStatus.CONTRATADO or player.team_id != str(from_team.id) or player.owner_team_id:
                 return "refused", f"{player.name} nao esta mais disponivel para emprestimo."
-            if proposal.offer_details.get("cpu_initiated"):
-                destination_roster = await Player.find(Player.team_id == str(to_team.id), Player.world_id == to_team.world_id).to_list()
-                offered_salary = int(offer_details.get("offered_salary") or 0)
-                passes_filters, guard_reason = TransferService._passes_cpu_interest_filters(
-                    player,
-                    to_team,
-                    destination_roster,
-                    offered_salary,
-                )
-                if not passes_filters:
-                    return "refused", f"{to_team.name} abortou o emprestimo por validacao previa: {guard_reason}."
+            # Para emprestimo, a elegibilidade (prestige, overall vs top-14,
+            # folha) ja foi validada na geracao da proposta (ver regras de
+            # emprestimo em generate_cpu_market_activity); _passes_cpu_interest_filters
+            # e pensado para compra definitiva (exige o contratado ser melhor
+            # que o titular, o oposto do que se espera de um emprestimo de
+            # desenvolvimento) e por isso nao se aplica aqui.
             if await TransferService._is_essential_player(player, from_team):
                 return "refused", f"{from_team.name} recusou o emprestimo. {player.name} e considerado essencial no elenco."
 
@@ -1254,7 +1443,7 @@ class TransferService:
             player.owner_team_id = str(from_team.id)
             player.team_id = str(to_team.id)
             player.status = PlayerStatus.EMPRESTADO
-            player.loan_end = datetime(datetime.utcnow().year, 12, 31)
+            player.loan_end = await _season_end_date(proposal.world_id)
             await player.replace()
             now = await _game_date(proposal.world_id)
             await Transaction(
