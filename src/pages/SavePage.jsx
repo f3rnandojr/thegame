@@ -69,12 +69,24 @@ const NAV_GROUPS = [
     id: 'clube',
     label: 'Clube',
     items: [
+      { id: 'coach', label: 'Treinador' },
       { id: 'finance', label: 'Financeiro' },
       { id: 'transfers', label: 'Transferências' },
       { id: 'load', label: 'Trocar save' },
     ],
   },
 ]
+
+const MANAGER_EVENT_LABELS = {
+  appointed: 'Contratado',
+  accepted_job: 'Contratado',
+  dismissed: 'Demitido',
+  dismissal: 'Demitido',
+  resigned: 'Pediu demissão',
+}
+function managerEventLabel(event) {
+  return MANAGER_EVENT_LABELS[event] || event
+}
 
 export default function SavePage({ navigate, saveId }) {
   const currency = useMatchStore(s => s.currency)
@@ -121,13 +133,33 @@ export default function SavePage({ navigate, saveId }) {
   const navRef = useRef(null)
   const simulatingMatchRef = useRef(false)
 
+  // Historico de navegacao (setas < >), so entre as telas do save (tab/leagueReturnTab).
+  const navHistoryRef = useRef([])
+  const navIndexRef = useRef(-1)
+  const skippingNavRef = useRef(false)
+  const [navTick, setNavTick] = useState(0)
+
   useEffect(() => {
-    function handleOutsideClick(event) {
-      if (navRef.current && !navRef.current.contains(event.target)) setOpenMenu(null)
-    }
-    document.addEventListener('mousedown', handleOutsideClick)
-    return () => document.removeEventListener('mousedown', handleOutsideClick)
-  }, [])
+    if (skippingNavRef.current) { skippingNavRef.current = false; return }
+    const loc = { tab, leagueReturnTab }
+    navHistoryRef.current = navHistoryRef.current.slice(0, navIndexRef.current + 1)
+    navHistoryRef.current.push(loc)
+    navIndexRef.current = navHistoryRef.current.length - 1
+    setNavTick(t => t + 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, leagueReturnTab])
+
+  function goNavHistory(direction) {
+    const nextIndex = navIndexRef.current + direction
+    if (nextIndex < 0 || nextIndex >= navHistoryRef.current.length) return
+    navIndexRef.current = nextIndex
+    const loc = navHistoryRef.current[nextIndex]
+    skippingNavRef.current = true
+    setOpenMenu(null)
+    setLeagueReturnTab(loc.leagueReturnTab)
+    setTab(loc.tab)
+    setNavTick(t => t + 1)
+  }
 
   useEffect(() => {
     if (!save?.save_id) return
@@ -200,7 +232,7 @@ export default function SavePage({ navigate, saveId }) {
   }
 
   function openSection(groupId, item) {
-    setOpenMenu(null)
+    setOpenMenu(groupId)
     setSquadTeamId(null)
     setSquadTeamName(null)
     setSquadTeamLogo(null)
@@ -538,64 +570,175 @@ export default function SavePage({ navigate, saveId }) {
     return <div style={{ minHeight: '100vh', background: 'var(--bg-primary)', color: 'var(--text-primary)', padding: 24 }}>Carregando save...</div>
   }
 
+  const activeGroupId = openMenu || NAV_GROUPS.find(group => (
+    group.id === 'competicao' ? tab === 'league' : group.items.some(item => item.id === tab)
+  ))?.id || 'time'
+  const activeGroup = NAV_GROUPS.find(group => group.id === activeGroupId) || NAV_GROUPS[0]
+  const activeGroupItems = activeGroup.items.filter(item => !item.onlyWhenPendingMatch || matchState?.hasUnplayedMatch)
+  const headerDate = gameState?.current_date ? new Date(gameState.current_date) : null
+  const headerWeekday = headerDate
+    ? headerDate.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '').replace(/^\w/, c => c.toUpperCase())
+    : null
+  const canGoBack = navIndexRef.current > 0
+  const canGoForward = navIndexRef.current < navHistoryRef.current.length - 1
+  const navDivider = <div style={{ width: 1, height: 22, background: 'rgba(255,255,255,0.12)' }} />
+
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}>
-      <div style={{ borderBottom: '1px solid rgba(255,255,255,0.08)', background: 'var(--bg-secondary)' }}>
-        <div style={{ maxWidth: 1400, margin: '0 auto', padding: '18px 24px' }}>
-          <button onClick={() => navigate('menu')} style={{
-            ...btnBase, padding: '7px 14px', background: 'var(--bg-card)', color: 'var(--text-muted)', marginBottom: 16,
-          }}>
-            Voltar
-          </button>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            <div style={{
-              width: 54, height: 54, borderRadius: 8, overflow: 'hidden',
-              background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.12)',
-              display: 'grid', placeItems: 'center',
-              fontFamily: 'var(--font-display)', color: 'var(--text-muted)', fontWeight: 900,
-              flexShrink: 0,
+      <div style={{ background: '#0b0b0d' }}>
+        {/* Linha 1: navegacao + escudo + menus | data, moeda, notificacoes, salvar, sair, acao principal */}
+        <div style={{
+          height: 44, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          padding: '0 16px', borderBottom: '1px solid rgba(255,255,255,0.12)', gap: 12,
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            <button onClick={() => navigate('menu')} title="Voltar ao menu" style={{
+              ...btnBase, width: 30, height: 30, padding: 0, display: 'grid', placeItems: 'center',
+              background: 'transparent', color: 'var(--text-muted)', border: 'none', fontSize: 14,
             }}>
-              {teamLogoUrl
-                ? <img src={teamLogoUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} onError={() => setTeamLogoUrl(null)} />
-                : (save?.user_team_name?.[0] ?? 'S')
-              }
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: 26, fontWeight: 900 }}>
-                {save?.user_team_name ?? 'Carregar Save'}
-              </div>
-              <div style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 4 }}>
-                {save ? `Serie B ${save.season} - Rodada ${save.current_round}` : 'Escolha um save para continuar'}
-              </div>
-              <div style={{ color: '#3b82f6', fontFamily: 'var(--font-display)', fontSize: 13, marginTop: 8 }}>
-                Saldo: {money(save?.balance)}
-              </div>
-            </div>
+              ☰
+            </button>
+            <button onClick={() => goNavHistory(-1)} disabled={!canGoBack} title="Voltar" style={{
+              ...btnBase, width: 26, height: 26, padding: 0, display: 'grid', placeItems: 'center',
+              background: 'transparent', color: canGoBack ? 'var(--text-secondary)' : 'rgba(255,255,255,0.15)',
+              border: 'none', fontSize: 14, cursor: canGoBack ? 'pointer' : 'default',
+            }}>
+              ‹
+            </button>
+            <button onClick={() => goNavHistory(1)} disabled={!canGoForward} title="Avançar" style={{
+              ...btnBase, width: 26, height: 26, padding: 0, display: 'grid', placeItems: 'center',
+              background: 'transparent', color: canGoForward ? 'var(--text-secondary)' : 'rgba(255,255,255,0.15)',
+              border: 'none', fontSize: 14, cursor: canGoForward ? 'pointer' : 'default',
+            }}>
+              ›
+            </button>
+
             {save && (
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                {matchState?.hasUnplayedMatch && save.manager?.employed && (
+              <>
+                {navDivider}
+                <div style={{
+                  width: 28, height: 28, display: 'grid', placeItems: 'center', flexShrink: 0,
+                  fontFamily: 'var(--font-display)', color: 'var(--text-muted)', fontWeight: 900, fontSize: 13,
+                }}>
+                  {teamLogoUrl
+                    ? <img src={teamLogoUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} onError={() => setTeamLogoUrl(null)} />
+                    : (save?.user_team_name?.[0] ?? 'S')
+                  }
+                </div>
+                {navDivider}
+              </>
+            )}
+
+            <div ref={navRef} style={{ display: 'flex', gap: 4, minWidth: 0 }}>
+              {NAV_GROUPS.map(group => {
+                const items = group.items.filter(item => !item.onlyWhenPendingMatch || matchState?.hasUnplayedMatch)
+                if (items.length === 0) return null
+                const isActiveGroup = activeGroupId === group.id
+                return (
+                  <button
+                    key={group.id}
+                    onClick={() => setOpenMenu(group.id)}
+                    style={{
+                      ...btnBase, padding: '6px 12px', fontSize: 13,
+                      background: 'transparent', border: 'none',
+                      color: isActiveGroup ? 'var(--text-primary)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {group.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {save && (
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexShrink: 0 }}>
+              {headerDate && (
+                <>
+                  <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                    {headerDate.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                    {' '}· {headerWeekday}
+                  </span>
+                  {navDivider}
+                </>
+              )}
+
+              <button
+                onClick={() => {
+                  const next = currency === 'EUR' ? 'BRL' : 'EUR'
+                  setCurrency(next)
+                  if (save?.save_id) saveAPI.setDisplayCurrency(save.save_id, next).catch(() => {})
+                }}
+                title="Moeda de exibicao dos valores"
+                style={{
+                  ...btnBase, padding: '6px 10px', fontFamily: 'var(--font-display)', fontSize: 12,
+                  background: 'transparent', color: 'var(--text-secondary)', border: 'none',
+                }}
+              >
+                {currency === 'EUR' ? '€ EUR' : 'R$ BR'}
+              </button>
+
+              <button
+                onClick={() => { setTab('notifications') }}
+                title="Notificações"
+                style={{
+                  ...btnBase, position: 'relative', width: 30, height: 30, padding: 0,
+                  display: 'grid', placeItems: 'center', fontSize: 14,
+                  background: 'transparent', border: 'none',
+                  color: tab === 'notifications' ? '#3b82f6' : 'var(--text-secondary)',
+                }}
+              >
+                🔔
+                {unreadNotifications > 0 && (
+                  <span style={{
+                    position: 'absolute', top: -2, right: -2,
+                    minWidth: 15, height: 15, padding: '0 3px',
+                    borderRadius: 999, background: '#ef5350', color: '#fff',
+                    fontSize: 9, fontWeight: 900, lineHeight: '15px',
+                    display: 'inline-block', textAlign: 'center',
+                  }}>
+                    {unreadNotifications}
+                  </span>
+                )}
+              </button>
+
+              {navDivider}
+
+              <button onClick={handleManualSave} style={{
+                ...btnBase, padding: '6px 12px', fontSize: 12, background: 'transparent', color: 'var(--text-secondary)', border: 'none',
+              }}>
+                Salvar
+              </button>
+              <button onClick={() => {
+                useMatchStore.getState().clearActiveSave()
+                navigate('menu')
+              }} style={{
+                ...btnBase, padding: '6px 12px', fontSize: 12, background: 'transparent', color: '#ef5350', border: 'none',
+              }}>
+                Sair
+              </button>
+
+              {navDivider}
+
+              {matchState?.hasUnplayedMatch && save.manager?.employed ? (
+                <>
                   <button
                     onClick={() => matchState.canPlay && navigate('tactics', { leagueId: matchState.leagueId, roundNumber: matchState.roundNumber, saveId: save.save_id })}
                     disabled={!matchState.canPlay}
                     style={{
-                      ...btnBase, padding: '10px 20px',
+                      ...btnBase, padding: '8px 16px', fontSize: 12,
                       background: matchState.canPlay ? 'linear-gradient(90deg, #1e3a8a, #3b82f6)' : 'rgba(255,255,255,0.07)',
                       color: matchState.canPlay ? '#ffffff' : 'var(--text-muted)',
-                      border: 'none',
-                      cursor: matchState.canPlay ? 'pointer' : 'not-allowed',
+                      border: 'none', cursor: matchState.canPlay ? 'pointer' : 'not-allowed',
                     }}
                   >
                     ▶ Jogar Partida
                   </button>
-                )}
-
-                {matchState?.hasUnplayedMatch && save.manager?.employed && (
                   <button
                     onClick={handleSimulateMatch}
                     disabled={!matchState.canPlay || simulatingMatch}
                     style={{
-                      ...btnBase, padding: '10px 20px',
+                      ...btnBase, padding: '8px 16px', fontSize: 12,
                       background: 'var(--bg-card)',
                       color: (!matchState.canPlay || simulatingMatch) ? 'var(--text-muted)' : 'var(--text-primary)',
                       border: '1px solid rgba(255,255,255,0.12)',
@@ -604,172 +747,48 @@ export default function SavePage({ navigate, saveId }) {
                   >
                     {simulatingMatch ? 'Simulando...' : '⏭ Simular Partida'}
                   </button>
-                )}
-
-                <button
-                  onClick={() => {
-                    const next = currency === 'EUR' ? 'BRL' : 'EUR'
-                    setCurrency(next)
-                    if (save?.save_id) saveAPI.setDisplayCurrency(save.save_id, next).catch(() => {})
-                  }}
-                  title="Moeda de exibicao dos valores"
-                  style={{
-                    ...btnBase, padding: '10px 14px', fontFamily: 'var(--font-display)',
-                    background: 'var(--bg-card)', color: 'var(--text-secondary)',
-                  }}
-                >
-                  {currency === 'EUR' ? '€ EUR' : 'R$ BR'}
-                </button>
-
-                <button
-                  onClick={() => { setTab('notifications'); setOpenMenu(null) }}
-                  title="Notificações"
-                  style={{
-                    ...btnBase, position: 'relative', width: 40, height: 40, padding: 0,
-                    display: 'grid', placeItems: 'center', fontSize: 16,
-                    background: tab === 'notifications' ? 'var(--bg-primary)' : 'var(--bg-card)',
-                    color: tab === 'notifications' ? '#3b82f6' : 'var(--text-secondary)',
-                    borderColor: tab === 'notifications' ? '#3b82f6' : 'rgba(255,255,255,0.1)',
-                  }}
-                >
-                  🔔
-                  {unreadNotifications > 0 && (
-                    <span style={{
-                      position: 'absolute', top: -4, right: -4,
-                      minWidth: 17, height: 17, padding: '0 4px',
-                      borderRadius: 999, background: '#ef5350', color: '#fff',
-                      fontSize: 10, fontWeight: 900, lineHeight: '17px',
-                      display: 'inline-block', textAlign: 'center',
-                    }}>
-                      {unreadNotifications}
-                    </span>
-                  )}
-                </button>
-
+                </>
+              ) : (
                 <button onClick={advanceDay} disabled={advancingDay} style={{
-                  ...btnBase, padding: '10px 20px', fontSize: 14,
+                  ...btnBase, padding: '8px 18px', fontSize: 12,
                   background: advancingDay ? 'rgba(255,255,255,0.08)' : 'linear-gradient(90deg, #1e3a8a, #3b82f6)',
                   color: advancingDay ? 'var(--text-muted)' : '#ffffff',
-                  border: 'none',
-                  cursor: advancingDay ? 'not-allowed' : 'pointer',
+                  border: 'none', cursor: advancingDay ? 'not-allowed' : 'pointer',
                 }}>
-                  {advancingDay ? 'Avançando...' : 'Próximo dia'}
+                  {advancingDay ? 'Avançando...' : 'Próximo Dia'}
                 </button>
-
-                <button onClick={handleManualSave} style={{
-                  ...btnBase, padding: '10px 18px', fontSize: 14, background: 'var(--bg-card)', color: 'var(--text-primary)', border: '1px solid rgba(255,255,255,0.12)',
-                }}>
-                  Salvar
-                </button>
-                <button onClick={() => {
-                  useMatchStore.getState().clearActiveSave()
-                  navigate('menu')
-                }} style={{
-                  ...btnBase, padding: '7px 14px', fontSize: 14, background: 'transparent', color: '#ef5350',
-                  border: '1px solid rgba(239,83,80,0.35)', marginLeft: 8,
-                }}>
-                  Sair
-                </button>
-              </div>
-            )}
-          </div>
-
-          {gameState && (
-            <div style={{ marginTop: 10, fontSize: 12, color: 'var(--text-muted)', fontFamily: 'var(--font-display)' }}>
-              Dia {gameState.current_day} · {phaseLabel(gameState.current_phase)} · {fmtDateOnly(gameState.current_date)}
-              {gameState.next_match_day ? ` · próximo jogo em ${gameState.next_match_day} dia(s)` : ''}
-            </div>
-          )}
-
-          {save?.manager && save?.user_team_id && (
-            <div style={{ marginTop: 16, padding: 14, borderRadius: 8, background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.1)' }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 24px', alignItems: 'center' }}>
-                <strong style={{ fontFamily: 'var(--font-display)', textTransform: 'uppercase' }}>
-                  Treinador {save.manager.employed ? 'em atividade' : 'desempregado'}
-                </strong>
-                <span>Reputação: <b>{save.manager.reputation}/100</b></span>
-                <span>Meta: <b>{save.manager.goal_label}</b></span>
-                <span>Diretoria: <b>{save.manager.board_confidence}/100</b></span>
-                <span>Torcida: <b>{save.manager.fan_confidence}/100</b></span>
-              </div>
-              {!save.manager.employed && save.manager.offers?.length > 0 && (
-                <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Propostas:</span>
-                  {save.manager.offers.map(offer => (
-                    <button key={offer.team_id} onClick={() => acceptManagerOffer(offer.team_id)} style={{ ...btnBase, padding: '7px 11px', background: '#3b82f6', color: '#ffffff', border: 'none' }}>
-                      Assumir {offer.team_name}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {!!save.manager.history?.length && (
-                <div style={{ marginTop: 10, color: 'var(--text-muted)', fontSize: 12 }}>
-                  Histórico: {save.manager.history.slice(-3).map(item => `${item.event} — ${item.team_name}`).join(' · ')}
-                </div>
               )}
             </div>
           )}
-
-          <div ref={navRef} style={{ display: 'flex', gap: 8, marginTop: 22 }}>
-            {NAV_GROUPS.map(group => {
-              const items = group.items.filter(item => !item.onlyWhenPendingMatch || matchState?.hasUnplayedMatch)
-              if (items.length === 0) return null
-              const isActive = group.id === 'competicao'
-                ? tab === 'league'
-                : items.some(item => item.id === tab)
-              const isOpen = openMenu === group.id
-              return (
-                <div key={group.id} style={{ position: 'relative' }}>
-                  <button
-                    onClick={() => setOpenMenu(isOpen ? null : group.id)}
-                    style={{
-                      ...btnBase,
-                      padding: '11px 18px',
-                      fontSize: 14,
-                      background: isActive || isOpen ? 'var(--bg-primary)' : 'transparent',
-                      color: isActive || isOpen ? 'var(--text-primary)' : 'var(--text-muted)',
-                      borderColor: isActive ? '#3b82f6' : isOpen ? 'rgba(255,255,255,0.2)' : 'transparent',
-                    }}
-                  >
-                    {group.label} {isOpen ? '▴' : '▾'}
-                  </button>
-
-                  {isOpen && (
-                    <div style={{
-                      position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 50,
-                      minWidth: 200, background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.12)',
-                      borderRadius: 8, overflow: 'hidden', boxShadow: '0 12px 32px rgba(0,0,0,0.45)',
-                    }}>
-                      {items.map(item => {
-                        const itemActive = group.id === 'competicao'
-                          ? tab === 'league' && leagueReturnTab === item.leagueTab
-                          : tab === item.id
-                        return (
-                          <button
-                            key={item.id}
-                            onClick={() => openSection(group.id, item)}
-                            style={{
-                              ...btnBase,
-                              display: 'block', width: '100%', textAlign: 'left',
-                              padding: '11px 16px', fontSize: 14, fontWeight: itemActive ? 800 : 600,
-                              textTransform: 'none', letterSpacing: 0,
-                              background: itemActive ? 'rgba(59,130,246,0.08)' : 'transparent',
-                              color: itemActive ? '#3b82f6' : 'var(--text-primary)',
-                              border: 'none', borderRadius: 0,
-                            }}
-                          >
-                            {item.label}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-          {message && <div style={{ marginTop: 10, color: '#00e676', fontSize: 12 }}>{message}</div>}
         </div>
+
+        {/* Linha 2: subitens do menu ativo */}
+        <div style={{
+          height: 36, display: 'flex', alignItems: 'center', gap: 20,
+          padding: '0 16px', borderBottom: '1px solid rgba(255,255,255,0.12)', background: '#111113',
+        }}>
+          {activeGroupItems.map(item => {
+            const itemActive = activeGroup.id === 'competicao'
+              ? tab === 'league' && leagueReturnTab === item.leagueTab
+              : tab === item.id
+            return (
+              <button
+                key={item.id}
+                onClick={() => openSection(activeGroup.id, item)}
+                style={{
+                  ...btnBase, padding: '8px 0', fontSize: 13, textTransform: 'none', letterSpacing: 0,
+                  background: 'transparent', border: 'none', borderRadius: 0,
+                  borderBottom: itemActive ? '2px solid #3b82f6' : '2px solid transparent',
+                  color: itemActive ? 'var(--text-primary)' : 'var(--text-muted)', fontWeight: itemActive ? 800 : 600,
+                }}
+              >
+                {item.label}
+              </button>
+            )
+          })}
+        </div>
+
+        {message && <div style={{ padding: '8px 16px', color: '#00e676', fontSize: 12, borderBottom: '1px solid rgba(255,255,255,0.12)' }}>{message}</div>}
       </div>
 
       {tab === 'league' && save && (
@@ -1507,6 +1526,38 @@ export default function SavePage({ navigate, saveId }) {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {tab === 'coach' && save?.manager && save?.user_team_id && (
+        <div style={{ maxWidth: 900, margin: '0 auto', padding: 24 }}>
+          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 20, marginBottom: 16 }}>Treinador</h2>
+          <div style={{ padding: 16, borderRadius: 8, background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.1)' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 24px', alignItems: 'center' }}>
+              <strong style={{ fontFamily: 'var(--font-display)', textTransform: 'uppercase' }}>
+                Treinador {save.manager.employed ? 'em atividade' : 'desempregado'}
+              </strong>
+              <span>Reputação: <b>{save.manager.reputation}/100</b></span>
+              <span>Meta: <b>{save.manager.goal_label}</b></span>
+              <span>Diretoria: <b>{save.manager.board_confidence}/100</b></span>
+              <span>Torcida: <b>{save.manager.fan_confidence}/100</b></span>
+            </div>
+            {!save.manager.employed && save.manager.offers?.length > 0 && (
+              <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Propostas:</span>
+                {save.manager.offers.map(offer => (
+                  <button key={offer.team_id} onClick={() => acceptManagerOffer(offer.team_id)} style={{ ...btnBase, padding: '7px 11px', background: '#3b82f6', color: '#ffffff', border: 'none' }}>
+                    Assumir {offer.team_name}
+                  </button>
+                ))}
+              </div>
+            )}
+            {!!save.manager.history?.length && (
+              <div style={{ marginTop: 10, color: 'var(--text-muted)', fontSize: 12 }}>
+                Histórico: {save.manager.history.slice(-10).map(item => `${managerEventLabel(item.event)} — ${item.team_name}`).join(' · ')}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
