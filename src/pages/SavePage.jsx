@@ -1,5 +1,5 @@
 ﻿import { useEffect, useRef, useState } from 'react'
-import { saveAPI, financeAPI, teamsAPI, engineAPI, trainingAPI, playersAPI, playerStatsAPI, youthAcademyAPI, transferAPI, notificationsAPI, gameAPI } from '../services/api'
+import { saveAPI, financeAPI, teamsAPI, engineAPI, trainingAPI, playersAPI, playerStatsAPI, youthAcademyAPI, transferAPI, notificationsAPI, gameAPI, leagueAPI } from '../services/api'
 import { useMatchStore } from '../store'
 import LeaguePage from './LeaguePage'
 import FinancePage from './FinancePage'
@@ -113,7 +113,10 @@ export default function SavePage({ navigate, saveId }) {
   const [gameState, setGameState] = useState(null)
   const [advancingDay, setAdvancingDay] = useState(false)
   const [openMenu, setOpenMenu] = useState(null)
+  const [simulatingMatch, setSimulatingMatch] = useState(false)
+  const [leagueRefreshKey, setLeagueRefreshKey] = useState(0)
   const navRef = useRef(null)
+  const simulatingMatchRef = useRef(false)
 
   useEffect(() => {
     function handleOutsideClick(event) {
@@ -148,6 +151,48 @@ export default function SavePage({ navigate, saveId }) {
       setMessage('Erro ao avançar dia.')
     } finally {
       setAdvancingDay(false)
+    }
+  }
+
+  async function handleSimulateMatch() {
+    if (simulatingMatchRef.current || !matchState?.canPlay || !save?.save_id || !save?.user_team_id) return
+    simulatingMatchRef.current = true
+    setSimulatingMatch(true)
+    setMessage('')
+    try {
+      const rosterRes = await teamsAPI.getWithPlayers(save.user_team_id, {
+        league_id: matchState.leagueId,
+        round_number: matchState.roundNumber,
+        world_id: save.save_id,
+      })
+      const starters = rosterRes.data?.starters ?? []
+      const unavailable = rosterRes.data?.unavailable ?? []
+      const invalidStarters = unavailable.filter(p => p.is_starter)
+      if (starters.length < 11 || invalidStarters.length > 0) {
+        const reasons = invalidStarters.map(p => `${p.name} (${p.unavailable_reason})`).join(', ')
+        setMessage(
+          starters.length < 11
+            ? 'Escalação inválida: menos de 11 titulares disponíveis. Ajuste em Tática antes de simular.'
+            : `Escalação inválida: ${reasons}. Ajuste em Tática antes de simular.`
+        )
+        return
+      }
+
+      const res = await leagueAPI.simulateUserMatch(matchState.leagueId, {
+        round_number: matchState.roundNumber,
+        user_team_id: save.user_team_id,
+        world_id: save.save_id,
+        match_instructions: {},
+      })
+      const score = res.data?.score
+      setMessage(score ? `Partida simulada: ${score.home} x ${score.away}.` : 'Partida simulada.')
+      setLeagueRefreshKey(key => key + 1)
+      gameAPI.getState(save.save_id).then(r => setGameState(r.data)).catch(() => {})
+    } catch (err) {
+      setMessage(err?.response?.data?.detail || 'Erro ao simular partida.')
+    } finally {
+      simulatingMatchRef.current = false
+      setSimulatingMatch(false)
     }
   }
 
@@ -539,6 +584,22 @@ export default function SavePage({ navigate, saveId }) {
                   </button>
                 )}
 
+                {matchState?.hasUnplayedMatch && save.manager?.employed && (
+                  <button
+                    onClick={handleSimulateMatch}
+                    disabled={!matchState.canPlay || simulatingMatch}
+                    style={{
+                      ...btnBase, padding: '10px 20px',
+                      background: 'var(--bg-card)',
+                      color: (!matchState.canPlay || simulatingMatch) ? 'var(--text-muted)' : 'var(--text-primary)',
+                      border: '1px solid rgba(255,255,255,0.12)',
+                      cursor: (!matchState.canPlay || simulatingMatch) ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    {simulatingMatch ? 'Simulando...' : '⏭ Simular Partida'}
+                  </button>
+                )}
+
                 <button
                   onClick={() => {
                     const next = currency === 'EUR' ? 'BRL' : 'EUR'
@@ -707,7 +768,7 @@ export default function SavePage({ navigate, saveId }) {
 
       {tab === 'league' && save && (
         <LeaguePage
-          key={leagueReturnTab}
+          key={`${leagueReturnTab}-${leagueRefreshKey}`}
           navigate={navigate}
           embedded
           initialLeagueId={save.league_id}
