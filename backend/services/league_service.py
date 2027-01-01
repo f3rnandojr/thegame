@@ -8,10 +8,10 @@ from services.world_scope import get_in_world
 
 
 def get_season_start(country: str, season: str | None = None) -> datetime:
+    # Mesma data para todos os paises: acompanha o relogio do jogo (preseason
+    # termina e a temporada comeca em 1/4), nao o calendario real de cada liga.
     year = int(str(season or datetime.utcnow().year)[:4])
-    if country == "Brasil":
-        return datetime(year, 4, 1)
-    return datetime(year, 8, 1)
+    return datetime(year, 4, 1)
 
 
 def generate_calendar(team_ids: list[str], start_date: datetime) -> list[Round]:
