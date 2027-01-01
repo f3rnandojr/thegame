@@ -85,7 +85,7 @@ export function getPositionMismatchSeverity(player, expectedPosition) {
   return 'red'
 }
 
-function getPlayerSlotScore(player, expectedPosition) {
+export function getPlayerSlotScore(player, expectedPosition) {
   if (!player || !expectedPosition) return -1
 
   if (expectedPosition === 'GK') {

@@ -236,7 +236,7 @@ async def get_team_players(team_id: str, league_id: Optional[str] = None, round_
                 bench.append(await serialize_roster_player(p, False))
 
     starters, bench = promote_bench_to_complete_starters(starters, bench, missing_starter_positions)
-    return {"starters": starters, "bench": bench, "unavailable": unavailable}
+    return {"starters": starters, "bench": bench, "unavailable": unavailable, "tactical_positions": team.tactical_positions or {}}
 
 
 # ── create-full ────────────────────────────────────────────────────────────────
@@ -377,6 +377,7 @@ class _TeamUpdate(BaseModel):
     transfer_profile: Optional[dict] = None
     starter_ids: Optional[list[str]] = None
     bench_ids:   Optional[list[str]] = None
+    tactical_positions: Optional[dict[str, str]] = None
 
 
 @router.put("/{team_id}")
@@ -409,6 +410,13 @@ async def update_team(team_id: str, req: _TeamUpdate, world_id: str = Query("leg
             if str(player.id) not in requested_ids and str(player.id) in original_roster_ids
         ]
         team.bench_ids = list(dict.fromkeys([*req.bench_ids, *preserve_ids]))
+    if req.tactical_positions is not None:
+        valid_positions = {p.value for p in Position}
+        roster_ids = set([*(req.starter_ids or team.starter_ids), *(req.bench_ids or team.bench_ids)])
+        team.tactical_positions = {
+            pid: pos for pid, pos in req.tactical_positions.items()
+            if pos in valid_positions and pid in roster_ids
+        }
     await team.replace()
     return {"ok": True, "current_formation": team.current_formation}
 

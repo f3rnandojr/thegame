@@ -659,6 +659,31 @@ def apply_temporary_player_roles(players, role_overrides: dict[str, str]):
     return updated_players
 
 
+def apply_tactical_positions(players, tactical_positions: dict[str, str] | None):
+    """Return in-memory player copies whose .position follows the tactical
+    slot they were dragged into (Configuracao > Tatica), never persisted to
+    Player. Used by the simulation so it keys off the tactical position."""
+    if not tactical_positions:
+        return players
+
+    updated_players = []
+    for player in players:
+        raw_position = tactical_positions.get(str(player.id))
+        if not raw_position:
+            updated_players.append(player)
+            continue
+        try:
+            tactical_position = Position(raw_position)
+        except (TypeError, ValueError):
+            updated_players.append(player)
+            continue
+        if tactical_position == player.position:
+            updated_players.append(player)
+            continue
+        updated_players.append(player.model_copy(update={"position": tactical_position}))
+    return updated_players
+
+
 async def simulate_match(home_team, away_team, match_instructions: dict | None = None):
     instructions = match_instructions or {}
     lab_mode = instructions.get("_simulation_lab") is True
@@ -688,6 +713,11 @@ async def simulate_match(home_team, away_team, match_instructions: dict | None =
         from services.world_scope import get_in_world
         home_coach = await get_in_world(Coach, home_team.coach_id, home_team.world_id) if home_team.coach_id else None
         away_coach = await get_in_world(Coach, away_team.coach_id, away_team.world_id) if away_team.coach_id else None
+
+    home_players = apply_tactical_positions(home_players, getattr(home_team, "tactical_positions", None))
+    away_players = apply_tactical_positions(away_players, getattr(away_team, "tactical_positions", None))
+    home_bench = apply_tactical_positions(home_bench, getattr(home_team, "tactical_positions", None))
+    away_bench = apply_tactical_positions(away_bench, getattr(away_team, "tactical_positions", None))
 
     if not lab_mode:
         print(f"Home ({home_team.name}): {[p.name for p in home_players]}")

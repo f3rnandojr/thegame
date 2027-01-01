@@ -33,6 +33,10 @@ class Team(WorldDocument):
     coach_salary: float = 0
     is_in_debt: bool = False
     current_formation: str = "4-3-3"
+    # Posicao tatica por jogador (player_id -> Position.value), distinta da
+    # posicao natural do jogador (Player.position). Nunca grava em Player;
+    # a simulacao usa esse override so em memoria (engine/simulation.py).
+    tactical_positions: dict[str, str] = Field(default_factory=dict)
     transfer_profile: TransferProfile = Field(default_factory=TransferProfile)
     season_goal: str = "avoid_relegation"
     board_confidence: int = Field(default=60, ge=0, le=100)

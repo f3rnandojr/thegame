@@ -3,9 +3,9 @@ import { useMatchStore } from '../store'
 import { useTacticsVisualStore, DEFAULT_TACTICS_VISUAL } from '../store/tacticsVisual'
 import { userTeamAPI, teamsAPI, leagueAPI } from '../services/api'
 import {
-  getFormationSlotMap,
   getPositionMismatchSeverity,
   pickStartersForFormation,
+  getPlayerSlotScore,
 } from '../utils/tacticsFormation.js'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -19,6 +19,19 @@ const FORMATION_ROWS = {
   '3-5-2':   [1, 3, 5, 2],
   '5-3-2':   [1, 5, 3, 2],
   '4-1-4-1': [1, 4, 1, 4, 1],
+}
+
+// Cada formacao usa exatamente 11 das 22 areas fixas (sempre 1 GK). Os ids
+// batem com a grade de store/tacticsVisual.js (DEFAULT_POSITION_SLOTS):
+// "10-n" = ataque (LW/ST/ST/ST/RW), "28-n" = CAM, "46-n" = LM/CM/CM/CM/RM,
+// "62-n" = CDM, "78-n" = LB/CB/CB/CB/RB, "92-0" = GK.
+const FORMATION_AREA_IDS = {
+  '4-3-3':   ['92-0', '78-0', '78-1', '78-3', '78-4', '46-1', '46-3', '28-1', '10-0', '10-2', '10-4'],
+  '4-4-2':   ['92-0', '78-0', '78-1', '78-3', '78-4', '46-0', '46-1', '46-3', '46-4', '10-1', '10-3'],
+  '4-2-3-1': ['92-0', '78-0', '78-1', '78-3', '78-4', '62-0', '62-2', '28-1', '10-0', '10-2', '10-4'],
+  '3-5-2':   ['92-0', '78-1', '78-2', '78-3', '46-0', '46-1', '46-2', '46-3', '46-4', '10-1', '10-3'],
+  '5-3-2':   ['92-0', '78-0', '78-1', '78-2', '78-3', '78-4', '46-1', '46-3', '28-1', '10-1', '10-3'],
+  '4-1-4-1': ['92-0', '78-0', '78-1', '78-3', '78-4', '62-1', '46-1', '46-3', '10-0', '10-2', '10-4'],
 }
 
 const RADAR_AXES = [
@@ -157,75 +170,102 @@ function detectFormation(players, fallback = '4-4-2') {
   return FORMATION_ROWS[fallback] ? fallback : '4-4-2'
 }
 
-// Roles that pull a midfielder deeper (toward defense) or higher (toward attack),
-// so the field visually shows where a player marks/operates regardless of his fixed position.
-const ROLE_BAND_OFFSET = {
-  anchor: 7, defensive: 7, ball_winner: 7, deep_lying_playmaker: 4,
-  box_to_box: 0, ritmista: 0,
-  advanced_playmaker: -5, armador_ofensivo: -6, shadow_striker: -6,
+// Posiciona os titulares nas 22 areas configuraveis (Configuracao > Tatica).
+// Cada area tem uma "position" (rotulo do motor, ex.: CM) independente do seu
+// rotulo visual (ex.: "LM"). A atribuicao e "sticky" (zoneAssignments) para
+// nao saltar de area a cada re-render.
+function computeZonePositions(starters, slots, sticky = {}) {
+  const used = new Set()
+  const assignment = {}
+  const starterIds = new Set(starters.map(p => p._id))
+
+  Object.entries(sticky).forEach(([playerId, slotId]) => {
+    if (!starterIds.has(playerId) || used.has(slotId)) return
+    const slot = slots.find(s => s.id === slotId)
+    if (!slot) return
+    const player = starters.find(p => p._id === playerId)
+    const isGK = player?.position === 'GK'
+    if (isGK !== (slot.position === 'GK')) return
+    assignment[playerId] = slot
+    used.add(slot.id)
+  })
+
+  starters.forEach(player => {
+    if (assignment[player._id]) return
+    const isGK = player.position === 'GK'
+    let slot = slots.find(s => !used.has(s.id) && s.position === player.position && (s.position === 'GK') === isGK)
+    if (!slot) slot = slots.find(s => !used.has(s.id) && (s.position === 'GK') === isGK)
+    if (!slot && !isGK) slot = slots.find(s => !used.has(s.id) && s.position !== 'GK')
+    if (slot) { assignment[player._id] = slot; used.add(slot.id) }
+  })
+
+  return starters.map(player => {
+    const slot = assignment[player._id]
+    if (!slot) return { x: 50, y: 50, player, slotId: null, expectedPosition: player.position }
+    return { x: slot.x, y: slot.y, player, slotId: slot.id, expectedPosition: slot.position }
+  })
 }
 
-function computeFormationPositions(starters, formation, playerRoles = {}) {
-  const slotMap = getFormationSlotMap(formation)
-  const bandOffsetFor = (position, player) => {
-    if (!player || !['CDM', 'CM', 'CAM'].includes(position)) return 0
-    const role = playerRoles[player._id] ?? player.tactical_role
-    return ROLE_BAND_OFFSET[role] ?? 0
+function nearestSlot(slots, x, y) {
+  let best = null
+  let bestDist = Infinity
+  slots.forEach(slot => {
+    const dist = (slot.x - x) ** 2 + (slot.y - y) ** 2
+    if (dist < bestDist) { bestDist = dist; best = slot }
+  })
+  return best
+}
+
+// Reconstroi zoneAssignments (playerId -> slotId) a partir do que veio salvo
+// do backend (tactical_positions: playerId -> Position), pra hidratar a tela
+// ao carregar. Nunca olha Player.position alem de checar GK.
+function buildZoneAssignmentsFromTactical(starters, slots, tacticalPositions) {
+  if (!tacticalPositions) return {}
+  const used = new Set()
+  const assignments = {}
+  starters.forEach(player => {
+    const taticalPos = tacticalPositions[player._id]
+    if (!taticalPos || taticalPos === player.position) return
+    const isGK = player.position === 'GK'
+    const slot = slots.find(s => !used.has(s.id) && s.position === taticalPos && (s.position === 'GK') === isGK)
+    if (slot) { assignments[player._id] = slot.id; used.add(slot.id) }
+  })
+  return assignments
+}
+
+// Ao trocar de formacao: os 11 titulares vao para as 11 areas dessa formacao,
+// cada um na area mais proxima da sua posicao natural (GK sempre no GK).
+function assignAreasForFormation(starters, allSlots, formation) {
+  const areaIds = FORMATION_AREA_IDS[formation] ?? FORMATION_AREA_IDS['4-3-3']
+  const areas = areaIds.map(id => allSlots.find(s => s.id === id)).filter(Boolean)
+  const assignment = {}
+  const usedAreaIds = new Set()
+  const usedPlayerIds = new Set()
+
+  const gkArea = areas.find(a => a.position === 'GK')
+  const gkPlayer = starters.find(p => p.position === 'GK')
+  if (gkArea && gkPlayer) {
+    assignment[gkPlayer._id] = gkArea.id
+    usedAreaIds.add(gkArea.id)
+    usedPlayerIds.add(gkPlayer._id)
   }
 
-  if (formation === '4-4-2') {
-    const rowDefs = [
-      { count: 1, y: 88, xs: [50], bounds: { yMin: 82, yMax: 94 } },
-      { count: 4, y: 73, xs: [15, 37, 63, 85], bounds: { yMin: 66, yMax: 80 } },
-      { count: 4, y: 43, xs: [16, 38, 62, 84], bounds: { yMin: 34, yMax: 52 } },
-      { count: 2, y: 15, xs: [42, 58], bounds: { yMin: 8, yMax: 24 } },
-    ]
-    const result = []
-    let idx = 0
-    rowDefs.forEach((row, rowIdx) => {
-      row.xs.forEach((x, colIdx) => {
-        const expectedPosition = slotMap[rowIdx]?.[colIdx] ?? null
-        const player = starters[idx] ?? null
-        result.push({
-          x,
-          y: row.y + bandOffsetFor(expectedPosition, player),
-          player,
-          rowIdx,
-          colIdx,
-          expectedPosition,
-          rowCount: row.count,
-          bounds: { ...row.bounds, xMin: Math.max(2, x - 10), xMax: Math.min(98, x + 10) },
-        })
-        idx++
-      })
+  areas.filter(a => a.position !== 'GK').forEach(area => {
+    let best = null
+    let bestScore = -1
+    starters.forEach(player => {
+      if (usedPlayerIds.has(player._id) || player.position === 'GK') return
+      const score = getPlayerSlotScore(player, area.position)
+      if (score > bestScore) { bestScore = score; best = player }
     })
-    return result
-  }
-
-  const rows = FORMATION_ROWS[formation] || [1, 4, 3, 3]
-  const totalRows = rows.length
-  const result = []
-  let idx = 0
-  rows.forEach((count, rowIdx) => {
-    const y = 88 - (rowIdx / (totalRows - 1)) * 80
-    for (let i = 0; i < count; i++) {
-      const x = count === 1 ? 50 : 12 + (i / (count - 1)) * 76
-      const expectedPosition = slotMap[rowIdx]?.[i] ?? null
-      const player = starters[idx] ?? null
-      result.push({
-        x,
-        y: y + bandOffsetFor(expectedPosition, player),
-        player,
-        rowIdx,
-        colIdx: i,
-        expectedPosition,
-        rowCount: count,
-        bounds: { xMin: Math.max(2, x - 10), xMax: Math.min(98, x + 10), yMin: Math.max(2, y - 8), yMax: Math.min(98, y + 8) },
-      })
-      idx++
+    if (best) {
+      assignment[best._id] = area.id
+      usedAreaIds.add(area.id)
+      usedPlayerIds.add(best._id)
     }
   })
-  return result
+
+  return assignment
 }
 
 function completeStartersWithBench(starters, bench, targetSize = 11) {
@@ -460,7 +500,7 @@ function FieldMarkings() {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export default function TacticsPage({ navigate, onResume, leagueContext, controlledSide = 'home', controlledTeamId = null, liveEvents = null, previewOnly = false }) {
+export default function TacticsPage({ navigate, onResume, leagueContext, controlledSide = 'home', controlledTeamId = null, liveEvents = null, previewOnly = false, areaEditMode = false, onAreaSlotsChange = null }) {
   const store = useMatchStore()
   const visualConfig = useTacticsVisualStore(s => s.config) || DEFAULT_TACTICS_VISUAL
   useEffect(() => {
@@ -543,7 +583,9 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
 
   const [leagueLoading, setLeagueLoading]    = useState(true)
   const [formation, setFormationState]       = useState(initialFormation)
-  const [playerXY, setPlayerXY]              = useState({})
+  const [zoneAssignments, setZoneAssignments] = useState({})
+  const [dragHoverSlotId, setDragHoverSlotId] = useState(null)
+  const [fieldDragActive, setFieldDragActive] = useState(false)
   const [playerRoles, setPlayerRoles]        = useState({})
   const [orderedStarters, setOrderedStarters] = useState(null)
   const [localBench, setLocalBench]          = useState(null)
@@ -600,13 +642,64 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
     lineupDraftRef.current = { starters, bench }
   }, [starters, bench])
 
-  const formationPositions = computeFormationPositions(starters, formation, playerRoles)
+  // allPositionSlots = as 22 areas fisicas (editadas em "Ajustar areas").
+  // positionSlots = so as 11 areas da formacao atual — e o que o jogo usa.
+  const allPositionSlots = visualConfig.position_slots?.length ? visualConfig.position_slots : DEFAULT_TACTICS_VISUAL.position_slots
+  const activeAreaIds = FORMATION_AREA_IDS[formation] ?? FORMATION_AREA_IDS['4-3-3']
+  const positionSlots = allPositionSlots.filter(s => activeAreaIds.includes(s.id))
+  const fieldPositions = computeZonePositions(starters, positionSlots, zoneAssignments)
 
-  const fieldPositions = formationPositions.map(pos => {
-    if (!pos.player) return pos
-    const override = playerXY[pos.player._id]
-    return override ? { ...pos, x: override.x, y: override.y } : pos
-  })
+  const worldIdForPosition = leagueContext?.saveId || 'legacy'
+
+  // Hidrata zoneAssignments com o que ja foi salvo (tactical_positions), uma
+  // unica vez por carregamento de time — nunca toca Player.position.
+  const tacticalHydratedRef = useRef(false)
+  useEffect(() => {
+    if (tacticalHydratedRef.current) return
+    if (!managedPlayers?.tactical_positions || starters.length === 0) return
+    setZoneAssignments(prev => ({
+      ...buildZoneAssignmentsFromTactical(starters, positionSlots, managedPlayers.tactical_positions),
+      ...prev,
+    }))
+    tacticalHydratedRef.current = true
+  }, [managedPlayers, starters.length])
+
+  // Publica a posicao tatica (Team.tactical_positions) no backend — nunca
+  // escreve em Player.position. Sem previewOnly: o modo previa nao publica.
+  function persistTacticalPositions(nextAssignments, roster = starters, slots = positionSlots) {
+    if (previewOnly) return
+    const teamId = controlledTeamId || managedTeam?._id
+    if (!teamId) return
+    const tactical = {}
+    roster.forEach(player => {
+      const slotId = nextAssignments[player._id]
+      const slot = slotId ? slots.find(s => s.id === slotId) : null
+      if (slot && slot.position !== player.position) tactical[player._id] = slot.position
+    })
+    teamsAPI.update(teamId, { tactical_positions: tactical }, worldIdForPosition).catch(console.error)
+  }
+
+  function applyZoneMove(draggedId, targetSlot) {
+    if (!targetSlot) return
+    const draggedPlayer = starters.find(p => p._id === draggedId)
+    if (!draggedPlayer) return
+    const draggedIsGK = draggedPlayer.position === 'GK'
+    if (draggedIsGK !== (targetSlot.position === 'GK')) return // so goleiro no gol
+
+    const occupantEntry = fieldPositions.find(fp => fp.slotId === targetSlot.id && fp.player?._id !== draggedId)
+    const occupant = occupantEntry?.player ?? null
+    const draggedSlotId = fieldPositions.find(fp => fp.player?._id === draggedId)?.slotId ?? null
+
+    setZoneAssignments(prev => {
+      const next = { ...prev }
+      next[draggedId] = targetSlot.id
+      if (occupant && draggedSlotId) next[occupant._id] = draggedSlotId
+      else if (occupant) delete next[occupant._id]
+      persistTacticalPositions(next)
+      return next
+    })
+    setLineupDirty(true)
+  }
 
   // ── Persist helper ────────────────────────────────────────────────────────
 
@@ -663,12 +756,13 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
 
   // ── Handlers ──────────────────────────────────────────────────────────────
 
-  // Changing formation only reflows the SAME 11 starters into the new slot grid
-  // (every formation has exactly 11 slots) — it never swaps or re-picks players;
-  // the user chooses who plays where via drag or the role popover.
+  // Trocar de formacao reflui os MESMOS 11 titulares para as 11 areas da nova
+  // formacao, cada um na mais proxima da posicao natural (GK sempre no GK).
   function handleFormationChange(f) {
     setFormationState(f)
-    setPlayerXY({})
+    const nextAssignment = assignAreasForFormation(starters, allPositionSlots, f)
+    setZoneAssignments(nextAssignment)
+    persistTacticalPositions(nextAssignment, starters, allPositionSlots)
     persistTactics(undefined, f)
   }
 
@@ -681,31 +775,54 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
     }
     dragInfoRef.current = { id: playerId, source }
     isDragging.current = true
+    if (source === 'field') setFieldDragActive(true)
     e.dataTransfer.effectAllowed = 'move'
   }
 
   function handleDragEnd() {
     setTimeout(() => { isDragging.current = false }, 80)
+    setFieldDragActive(false)
+    setDragHoverSlotId(null)
   }
 
   function handleDragOver(e) {
     e.preventDefault()
     e.dataTransfer.dropEffect = 'move'
+    const info = dragInfoRef.current
+    if (info?.source === 'field' && paddedAreaRef.current) {
+      const rect = paddedAreaRef.current.getBoundingClientRect()
+      const x = Math.max(2, Math.min(98, ((e.clientX - rect.left) / rect.width) * 100))
+      const y = Math.max(2, Math.min(98, ((e.clientY - rect.top) / rect.height) * 100))
+      const slot = nearestSlot(positionSlots, x, y)
+      if (slot && slot.id !== dragHoverSlotId) setDragHoverSlotId(slot.id)
+    }
   }
 
-  // Drop on empty field — free reposition for field players only
+  // Drop on empty field — snap to the nearest area (move ou troca)
   function handleDrop(e) {
     e.preventDefault()
     // Reset here (not only in handleDragEnd): if the drop causes the dragged
     // source node to unmount before its native dragend fires, that event is
     // lost and isDragging would stay stuck true, blocking every later click.
     isDragging.current = false
+    setFieldDragActive(false)
+    setDragHoverSlotId(null)
     const info = dragInfoRef.current
-    if (!info || info.source !== 'field' || !paddedAreaRef.current) return
+    if (!info || !paddedAreaRef.current) return
     const rect = paddedAreaRef.current.getBoundingClientRect()
     const x = Math.max(2, Math.min(98, ((e.clientX - rect.left) / rect.width) * 100))
     const y = Math.max(2, Math.min(98, ((e.clientY - rect.top) / rect.height) * 100))
-    setPlayerXY(prev => ({ ...prev, [info.id]: { x, y } }))
+
+    if (info.source === 'area') {
+      dragInfoRef.current = null
+      const nextSlots = allPositionSlots.map(s => s.id === info.id ? { ...s, x, y } : s)
+      onAreaSlotsChange?.(nextSlots)
+      return
+    }
+
+    if (info.source !== 'field') return
+    const slot = nearestSlot(positionSlots, x, y)
+    applyZoneMove(info.id, slot)
     dragInfoRef.current = null
     persistTactics()
   }
@@ -715,6 +832,8 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
     e.preventDefault()
     e.stopPropagation()
     isDragging.current = false
+    setFieldDragActive(false)
+    setDragHoverSlotId(null)
     const info = dragInfoRef.current
     if (!info || !targetPos.player) { dragInfoRef.current = null; return }
     const targetId = targetPos.player._id
@@ -723,50 +842,45 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
       const draggedId = info.id
       if (draggedId === targetId) { dragInfoRef.current = null; return }
 
-      const nextStarters = starters.map(p => {
-        if (p._id === draggedId) return targetPos.player
-        if (p._id === targetId) return starters.find(sp => sp._id === draggedId)
-        return p
-      }).filter(Boolean)
-      lineupDraftRef.current = { starters: nextStarters, bench }
-      setOrderedStarters(nextStarters)
-
-      const draggedFP = fieldPositions.find(p => p.player?._id === draggedId)
-      const draggedXY = playerXY[draggedId] ?? { x: draggedFP?.x ?? 50, y: draggedFP?.y ?? 50 }
-      const targetXY  = playerXY[targetId]  ?? { x: targetPos.x, y: targetPos.y }
-
-      setPlayerXY(prev => ({
-        ...prev,
-        [draggedId]: { x: targetXY.x,  y: targetXY.y  },
-        [targetId]:  { x: draggedXY.x, y: draggedXY.y },
-      }))
-
-      // roles are not swapped — each player keeps their own tactical_role
-      setLineupDirty(true)
+      const targetSlot = positionSlots.find(s => s.id === targetPos.slotId)
+      applyZoneMove(draggedId, targetSlot)
 
     } else if (info.source === 'bench') {
       const benchPlayer = bench.find(p => p._id === info.id)
       if (!benchPlayer) { dragInfoRef.current = null; return }
 
       const targetPlayer = targetPos.player
-      const targetXY  = playerXY[targetId] ?? { x: targetPos.x, y: targetPos.y }
+      const targetSlot = positionSlots.find(s => s.id === targetPos.slotId)
 
       if (isModal) {
         setSubstitutedOutIds(prev => new Set([...prev, targetPlayer._id]))
       }
+
+      // incomingPosition e so a posicao tatica (area) — Player.position do
+      // jogador que entra nunca muda, continua o que era no banco.
+      const incomingPosition = targetSlot && targetSlot.position !== 'GK' && benchPlayer.position !== 'GK'
+        ? targetSlot.position
+        : benchPlayer.position
 
       const nextStarters = starters.map(p => p._id === targetId ? benchPlayer : p)
       const nextBench = bench.map(p => p._id === info.id ? targetPlayer : p)
       lineupDraftRef.current = { starters: nextStarters, bench: nextBench }
       setOrderedStarters(nextStarters)
       setLocalBench(nextBench)
-      setPlayerXY(prev => ({ ...prev, [benchPlayer._id]: targetXY }))
+      if (targetSlot) {
+        setZoneAssignments(prev => {
+          const next = { ...prev, [benchPlayer._id]: targetSlot.id }
+          delete next[targetId]
+          persistTacticalPositions(next, nextStarters)
+          return next
+        })
+      }
       setPlayerRoles(prev => ({
         ...prev,
         [benchPlayer._id]: prev[benchPlayer._id] ?? benchPlayer.tactical_role ?? availableRolesForPlayer(benchPlayer)[0],
       }))
       setSelectedPlayerId(benchPlayer._id)
-      setSubHighlightPos(benchPlayer.position)
+      setSubHighlightPos(incomingPosition)
       setPopoverAnchor({
         x: Math.min(Math.max(e.clientX + 12, 12), window.innerWidth - 210),
         y: Math.min(Math.max(e.clientY - 40, 12), window.innerHeight - 300),
@@ -823,7 +937,9 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
     lineupDraftRef.current = { starters: nextStarters, bench: nextBench }
     setOrderedStarters(nextStarters)
     setLocalBench(nextBench)
-    setPlayerXY({})
+    const nextAssignment = assignAreasForFormation(nextStarters, allPositionSlots, formation)
+    setZoneAssignments(nextAssignment)
+    persistTacticalPositions(nextAssignment, nextStarters, allPositionSlots)
     setLineupDirty(true)
   }
 
@@ -1125,8 +1241,41 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
               {/* Padded player area */}
               <div ref={paddedAreaRef} style={{ position: 'absolute', top: 40, left: 24, right: 24, bottom: 40 }}>
 
+                {/* Area overlay: "Ajustar áreas" (config) ou destaque durante o arraste (jogo) */}
+                {areaEditMode ? (
+                  allPositionSlots.map(slot => (
+                    <div
+                      key={slot.id}
+                      draggable
+                      onDragStart={() => { dragInfoRef.current = { id: slot.id, source: 'area' } }}
+                      style={{
+                        position: 'absolute', left: `${slot.x}%`, top: `${slot.y}%`,
+                        transform: 'translate(-50%, -50%)', cursor: 'grab', zIndex: 4,
+                        width: 40, height: 40, borderRadius: 8,
+                        border: '2px dashed rgba(59,130,246,0.85)',
+                        background: 'rgba(59,130,246,0.18)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        fontSize: 9, fontWeight: 800, color: '#fff', fontFamily: 'var(--font-display)',
+                        userSelect: 'none',
+                      }}
+                    >
+                      {slot.label}
+                    </div>
+                  ))
+                ) : fieldDragActive && (
+                  positionSlots.map(slot => (
+                    <div key={slot.id} style={{
+                      position: 'absolute', left: `${slot.x}%`, top: `${slot.y}%`,
+                      transform: 'translate(-50%, -50%)', pointerEvents: 'none', zIndex: 2,
+                      width: 34, height: 34, borderRadius: 8,
+                      border: dragHoverSlotId === slot.id ? '2px solid #ffd166' : '1px dashed rgba(255,255,255,0.35)',
+                      background: dragHoverSlotId === slot.id ? 'rgba(255,209,102,0.18)' : 'transparent',
+                    }} />
+                  ))
+                )}
+
                 {/* Player tokens */}
-                {fieldPositions.map((pos) => {
+                {!areaEditMode && fieldPositions.map((pos) => {
                   const tokenWidth = Math.min(132, Math.max(90, visualConfig.jersey_size * 2.4, visualConfig.name_font_size * 7.5))
                   if (!pos.player) return null
                   const isCaptain = pos.player.is_captain

@@ -38,7 +38,11 @@ export default function TacticsConfigPage({ navigate }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [dirty, setDirty] = useState(false)
+  const [areaEditMode, setAreaEditMode] = useState(false)
   const fileInputRef = useRef(null)
+  // Ultimo valor realmente salvo no backend -- e para ele que revertemos ao
+  // sair sem salvar, nao para o que esta (possivelmente) editado no store.
+  const savedSnapshotRef = useRef(config)
 
   const activeSaveId = useMatchStore(s => s.activeSaveId)
 
@@ -48,7 +52,16 @@ export default function TacticsConfigPage({ navigate }) {
 
   useEffect(() => {
     setDraft(config)
+    savedSnapshotRef.current = config
   }, [loaded])
+
+  // O jogo so muda quando "Salvar" e clicado: ao desmontar (Sair, navegar para
+  // outra tela, etc.), o store global volta ao ultimo valor salvo no backend.
+  useEffect(() => {
+    return () => {
+      useTacticsVisualStore.getState().setConfig(savedSnapshotRef.current)
+    }
+  }, [])
 
   // Restaura o estado global de time/tatica ao sair, ja que a previa usa o mesmo store.
   useEffect(() => {
@@ -104,6 +117,7 @@ export default function TacticsConfigPage({ navigate }) {
     setError('')
     try {
       await save()
+      savedSnapshotRef.current = useTacticsVisualStore.getState().config
       setDirty(false)
     } catch (e) {
       setError(e?.response?.data?.detail || 'Erro ao salvar configuracao.')
@@ -117,7 +131,9 @@ export default function TacticsConfigPage({ navigate }) {
     setError('')
     try {
       await reset()
-      setDraft(DEFAULT_TACTICS_VISUAL)
+      const resetConfig = useTacticsVisualStore.getState().config
+      setDraft(resetConfig)
+      savedSnapshotRef.current = resetConfig
       setDirty(false)
     } catch (e) {
       setError('Erro ao restaurar padrao.')
@@ -127,7 +143,6 @@ export default function TacticsConfigPage({ navigate }) {
   }
 
   function handleExit() {
-    setConfig(config)
     navigate('save', activeSaveId ? { saveId: activeSaveId } : {})
   }
 
@@ -137,7 +152,13 @@ export default function TacticsConfigPage({ navigate }) {
     <div style={{ display: 'flex', height: '100vh', background: 'var(--bg-primary)', overflow: 'hidden' }}>
       <div style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>
         {activeSaveId ? (
-          <TacticsPage navigate={() => {}} leagueContext={{ saveId: activeSaveId }} previewOnly />
+          <TacticsPage
+            navigate={() => {}}
+            leagueContext={{ saveId: activeSaveId }}
+            previewOnly
+            areaEditMode={areaEditMode}
+            onAreaSlotsChange={slots => applyDraft({ position_slots: slots })}
+          />
         ) : (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)' }}>
             Carregue um save para ver a previa do elenco.
@@ -192,10 +213,27 @@ export default function TacticsConfigPage({ navigate }) {
           {sliderRow('Stamina (coração)', 'heart_size', draft.heart_size, v => applyDraft({ heart_size: v }))}
         </div>
 
-        <div style={{ marginBottom: 4 }}>
+        <div style={{ marginBottom: 20 }}>
           <span style={labelStyle}>Banco</span>
           {sliderRow('Tamanho dos cartões', 'bench_card_height', draft.bench_card_height, v => applyDraft({ bench_card_height: v }))}
           {sliderRow('Colunas', 'bench_columns', draft.bench_columns, v => applyDraft({ bench_columns: v }))}
+        </div>
+
+        <div style={{ marginBottom: 4 }}>
+          <span style={labelStyle}>Áreas de posição</span>
+          <button onClick={() => setAreaEditMode(v => !v)} style={{
+            width: '100%', padding: '8px 0', fontSize: 12, fontWeight: 700,
+            background: areaEditMode ? 'linear-gradient(90deg, #1e3a8a, #3b82f6)' : 'var(--bg-card)',
+            color: areaEditMode ? '#fff' : 'var(--text-primary)',
+            border: '1px solid var(--border)', borderRadius: 6, cursor: 'pointer', marginBottom: 6,
+          }}>
+            {areaEditMode ? 'Concluir ajuste de áreas' : 'Ajustar áreas'}
+          </button>
+          <div style={{ fontSize: 10, color: 'var(--text-muted)', lineHeight: 1.4 }}>
+            {areaEditMode
+              ? 'Arraste os marcadores para reposicionar cada área. LM e RM gravam a posição CM.'
+              : '22 áreas fixas (ataque → goleiro). Arrastar um jogador nelas, no jogo, grava a posição dele.'}
+          </div>
         </div>
 
         {error && (

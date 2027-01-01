@@ -1,21 +1,28 @@
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from models.tactics_visual_config import TacticsVisualConfig
+from models.player import Position
+from models.tactics_visual_config import PositionSlot, TacticsVisualConfig, default_position_slots
 
 router = APIRouter()
 
-DEFAULTS = dict(
-    field_image_data_url=None,
-    jersey_size=28,
-    name_font_size=11,
-    heart_size=10,
-    bench_card_height=32,
-    bench_columns=4,
-)
+VALID_POSITIONS = {p.value for p in Position}
+
+
+def _defaults_payload():
+    return dict(
+        field_image_data_url=None,
+        jersey_size=28,
+        name_font_size=11,
+        heart_size=10,
+        bench_card_height=32,
+        bench_columns=4,
+        position_slots=[s.model_dump() for s in default_position_slots()],
+    )
+
 
 # ~2 MB de imagem em base64 (data URL) fica uns 37% maior em texto.
 MAX_IMAGE_DATA_URL_CHARS = int(2 * 1024 * 1024 * 1.37) + 200
@@ -28,6 +35,7 @@ class TacticsVisualPayload(BaseModel):
     heart_size: int = 10
     bench_card_height: int = 32
     bench_columns: int = 4
+    position_slots: List[PositionSlot] = []
 
 
 def _validate(payload: TacticsVisualPayload):
@@ -43,14 +51,28 @@ def _validate(payload: TacticsVisualPayload):
         raise HTTPException(400, "Altura dos cartoes do banco fora do intervalo permitido (24-48)")
     if not (3 <= payload.bench_columns <= 6):
         raise HTTPException(400, "Colunas do banco fora do intervalo permitido (3-6)")
+    if payload.position_slots:
+        if len(payload.position_slots) != 22:
+            raise HTTPException(400, "Sao esperadas 22 areas de posicao")
+        for slot in payload.position_slots:
+            if slot.position not in VALID_POSITIONS:
+                raise HTTPException(400, f"Posicao invalida: {slot.position}")
+            if not (0 <= slot.x <= 100 and 0 <= slot.y <= 100):
+                raise HTTPException(400, "Coordenada de area fora do intervalo 0-100")
+        gk_count = sum(1 for slot in payload.position_slots if slot.position == "GK")
+        if gk_count != 1:
+            raise HTTPException(400, "Deve haver exatamente 1 area de goleiro")
 
 
 @router.get("")
 async def get_tactics_visual_config():
     doc = await TacticsVisualConfig.find_one(TacticsVisualConfig.key == "global")
     if not doc:
-        return DEFAULTS
-    return doc.model_dump(exclude={"id", "key", "updated_at"})
+        return _defaults_payload()
+    data = doc.model_dump(exclude={"id", "key", "updated_at"})
+    if not data.get("position_slots"):
+        data["position_slots"] = [s.model_dump() for s in default_position_slots()]
+    return data
 
 
 @router.put("")
@@ -74,4 +96,4 @@ async def reset_tactics_visual_config():
     doc = await TacticsVisualConfig.find_one(TacticsVisualConfig.key == "global")
     if doc:
         await doc.delete()
-    return DEFAULTS
+    return _defaults_payload()
