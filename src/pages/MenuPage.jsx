@@ -60,6 +60,15 @@
       }}>
         Laboratório
       </button>
+
+      <button onClick={() => navigate('settings')} style={{
+        ...btnBase, padding: '14px 0', fontSize: 12,
+        background: 'transparent',
+        border: '1px solid var(--border)',
+        color: 'var(--text-secondary)',
+      }}>
+        Configuração
+      </button>
     </div>
   )
 }

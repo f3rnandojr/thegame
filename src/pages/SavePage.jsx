@@ -72,6 +72,7 @@ const NAV_GROUPS = [
       { id: 'coach', label: 'Treinador' },
       { id: 'finance', label: 'Financeiro' },
       { id: 'transfers', label: 'Transferências' },
+      { id: 'tactics-config', label: 'Configuração' },
       { id: 'load', label: 'Trocar save' },
     ],
   },
@@ -238,6 +239,10 @@ export default function SavePage({ navigate, saveId }) {
     setSquadTeamLogo(null)
     if (item.id === 'tactics') {
       if (matchState?.canPlay) navigate('tactics', { leagueId: matchState.leagueId, roundNumber: matchState.roundNumber, saveId: save.save_id })
+      return
+    }
+    if (item.id === 'tactics-config') {
+      navigate('tactics-config', { saveId: save.save_id })
       return
     }
     if (groupId === 'competicao') {

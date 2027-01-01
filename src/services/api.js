@@ -168,4 +168,10 @@ export const youthAcademyAPI = {
   generateIntake: (teamId, season, worldId) => api.post(`/youth-academy/${normalizeId(teamId)}/generate-intake`, null, { params: { season, world_id: worldId || 'legacy' } }),
 }
 
+export const tacticsVisualAPI = {
+  get: () => api.get('/settings/tactics-visual'),
+  save: (config) => api.put('/settings/tactics-visual', config),
+  reset: () => api.post('/settings/tactics-visual/reset'),
+}
+
 export default api

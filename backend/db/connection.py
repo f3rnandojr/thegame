@@ -32,11 +32,12 @@ async def init_db():
     from models.staff import Staff
     from models.simulation_run import SimulationRun
     from models.coach_history import CoachHistory
+    from models.tactics_visual_config import TacticsVisualConfig
 
     client = AsyncIOMotorClient(MONGO_URI)
     await init_beanie(
         database=client[MONGO_DB],
-        document_models=[Player, Coach, Team, Match, UserTeam, PlayerStats, OpponentState, League, Standings, Nationality, Sponsor, Sponsorship, Transaction, Stadium, GameSave, GameState, Notification, TrainingTeam, TransferProposal, YouthAcademy, Staff, SimulationRun, CoachHistory]
+        document_models=[Player, Coach, Team, Match, UserTeam, PlayerStats, OpponentState, League, Standings, Nationality, Sponsor, Sponsorship, Transaction, Stadium, GameSave, GameState, Notification, TrainingTeam, TransferProposal, YouthAcademy, Staff, SimulationRun, CoachHistory, TacticsVisualConfig]
     )
 
     col = PlayerStats.get_pymongo_collection()

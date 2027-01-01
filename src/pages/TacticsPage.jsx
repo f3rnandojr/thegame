@@ -1,5 +1,6 @@
 ﻿import { useState, useRef, useEffect } from 'react'
 import { useMatchStore } from '../store'
+import { useTacticsVisualStore, DEFAULT_TACTICS_VISUAL } from '../store/tacticsVisual'
 import { userTeamAPI, teamsAPI, leagueAPI } from '../services/api'
 import {
   getFormationSlotMap,
@@ -459,8 +460,12 @@ function FieldMarkings() {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export default function TacticsPage({ navigate, onResume, leagueContext, controlledSide = 'home', controlledTeamId = null, liveEvents = null }) {
+export default function TacticsPage({ navigate, onResume, leagueContext, controlledSide = 'home', controlledTeamId = null, liveEvents = null, previewOnly = false }) {
   const store = useMatchStore()
+  const visualConfig = useTacticsVisualStore(s => s.config) || DEFAULT_TACTICS_VISUAL
+  useEffect(() => {
+    if (!useTacticsVisualStore.getState().loaded) useTacticsVisualStore.getState().load()
+  }, [])
   const {
     homeTeam, awayTeam, homePlayers, awayPlayers,
     setHomeTeam, setHomePlayers, setAwayTeam, setAwayPlayers,
@@ -497,7 +502,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
         const leagueId = getLeagueContextId(leagueContext)
         const rosterContext = leagueId && leagueContext?.roundNumber
           ? { league_id: leagueId, round_number: leagueContext.roundNumber, world_id: leagueContext?.saveId || 'legacy' }
-          : {}
+          : { world_id: leagueContext?.saveId || 'legacy' }
 
         const playersRes = await teamsAPI.getPlayers(ut.team_id, rosterContext)
         setHomePlayers(playersRes.data)
@@ -611,7 +616,9 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
     const strat = stratOverride !== undefined ? stratOverride : strategy
     const form  = formOverride  !== undefined ? formOverride  : formation
     const focus = focusOverride !== undefined ? focusOverride : attackingFocus
-    userTeamAPI.select(teamId, strat || null, form, markingStyle, focus, leagueContext?.saveId || 'legacy').catch(console.error)
+    if (!previewOnly) {
+      userTeamAPI.select(teamId, strat || null, form, markingStyle, focus, leagueContext?.saveId || 'legacy').catch(console.error)
+    }
   }
 
   function getCurrentLineup() {
@@ -642,7 +649,9 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
       setLineupDirty(false)
       return lineup
     }
-    await teamsAPI.update(managedTeam._id, lineup, leagueContext?.saveId || 'legacy')
+    if (!previewOnly) {
+      await teamsAPI.update(managedTeam._id, lineup, leagueContext?.saveId || 'legacy')
+    }
     setManagedPlayers({
       ...(managedPlayers ?? {}),
       starters: lineupDraftRef.current?.starters ?? starters,
@@ -1017,7 +1026,9 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                   return (
                     <button key={id} onClick={() => {
                       setMarkingStyle(id)
-                      userTeamAPI.select(controlledTeamId || managedTeam?._id, strategy, formation, id, attackingFocus, leagueContext?.saveId || 'legacy').catch(console.error)
+                      if (!previewOnly) {
+                        userTeamAPI.select(controlledTeamId || managedTeam?._id, strategy, formation, id, attackingFocus, leagueContext?.saveId || 'legacy').catch(console.error)
+                      }
                     }} style={flatButtonStyle(active, { flex: 1, padding: '0 2px', fontSize: 9 })}>
                       {label}
                     </button>
@@ -1089,12 +1100,19 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
             }}>
               <div style={{
                 position: 'absolute', inset: 0,
-                background: `repeating-linear-gradient(180deg, #0b0b0f 0px, #0b0b0f 30px, #101014 30px, #101014 60px)`,
+                background: visualConfig.field_image_data_url
+                  ? undefined
+                  : `repeating-linear-gradient(180deg, #0b0b0f 0px, #0b0b0f 30px, #101014 30px, #101014 60px)`,
                 borderRadius: 12,
                 border: '1px solid rgba(255,255,255,0.08)',
                 boxShadow: 'inset 0 0 28px rgba(0,0,0,0.18)',
                 overflow: 'hidden',
               }}>
+                {visualConfig.field_image_data_url && (
+                  <img src={visualConfig.field_image_data_url} alt="" style={{
+                    position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover',
+                  }} />
+                )}
                 <FieldMarkings />
               </div>
 
@@ -1109,6 +1127,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
 
                 {/* Player tokens */}
                 {fieldPositions.map((pos) => {
+                  const tokenWidth = Math.min(132, Math.max(90, visualConfig.jersey_size * 2.4, visualConfig.name_font_size * 7.5))
                   if (!pos.player) return null
                   const isCaptain = pos.player.is_captain
                   const isGK = pos.player.position === 'GK'
@@ -1131,12 +1150,12 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                         left: `${pos.x}%`, top: `${pos.y}%`,
                         transform: 'translate(-50%, -50%)',
                         display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
-                        width: 90,
+                        width: tokenWidth,
                         cursor: 'grab', userSelect: 'none', zIndex: 3,
                       }}
                     >
                       <div style={{ position: 'relative' }}>
-                        <JerseyIcon number={jerseyNumber} isGK={isGK} size={28} />
+                        <JerseyIcon number={jerseyNumber} isGK={isGK} size={visualConfig.jersey_size} />
                         {mismatch && (
                           <div style={{
                             position: 'absolute', top: -4, right: -6,
@@ -1174,20 +1193,20 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                       </div>
                       <div style={{
                         display: 'flex', alignItems: 'center', gap: 4, justifyContent: 'center',
-                        maxWidth: 90,
+                        maxWidth: tokenWidth,
                       }}>
                         {isCaptain && (
                           <span style={{ fontSize: 9, color: '#ffd700', lineHeight: 1, flexShrink: 0 }}>★</span>
                         )}
                         <span style={{
-                          fontSize: 11, fontWeight: 600, color: '#ffffff',
+                          fontSize: visualConfig.name_font_size, fontWeight: 600, color: '#ffffff',
                           fontFamily: 'var(--font-display)',
                           whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
                           lineHeight: 1.1,
                         }}>
                           {lastName(pos.player.name)}
                         </span>
-                        <HeartIcon value={stamina} size={10} />
+                        <HeartIcon value={stamina} size={visualConfig.heart_size} />
                       </div>
                     </div>
                   )
@@ -1222,7 +1241,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                 </div>
               )}
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: `repeat(${visualConfig.bench_columns}, 1fr)`, gap: 4 }}>
                 {matchBench.map(player => {
                   const stamina = getStaminaAtMinute(player, currentMinute, staminaSnapshots, isModal)
                   const jerseyNumber = player.jersey_number || '?'
@@ -1243,7 +1262,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                       onDragOver={handleDragOver}
                       onDrop={e => handleDropOnBench(e, player._id)}
                       style={{
-                        height: 32,
+                        height: visualConfig.bench_card_height,
                         background: baseBg,
                         border: baseBorder,
                         borderRadius: 6, padding: '0 4px',
@@ -1275,7 +1294,7 @@ export default function TacticsPage({ navigate, onResume, leagueContext, control
                       {cardStatus.yellow > 0 && !isSubbedOff && (
                         <span style={{ width: 4, height: 7, borderRadius: 1, background: '#ffeb3b', border: '1px solid rgba(0,0,0,0.35)', flexShrink: 0 }} />
                       )}
-                      <HeartIcon value={stamina} size={9} />
+                      <HeartIcon value={stamina} size={Math.max(6, visualConfig.heart_size - 1)} />
                     </div>
                   )
                 })}
