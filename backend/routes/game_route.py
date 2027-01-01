@@ -340,7 +340,7 @@ async def _auto_train_user_team(world_id: str, season: int) -> None:
             pass
 
 
-async def _auto_simulate_cpu_rounds(world_id: str, leagues: list[League], current_date: datetime) -> list[dict]:
+async def _auto_simulate_cpu_rounds(world_id: str, leagues: list[League], current_date: datetime, cache=None) -> list[dict]:
     from routes.league_route import due_round_numbers, reset_yellow_cards_on_second_turn, simulate_league_round_matches
 
     user_team = await UserTeam.find_one(UserTeam.world_id == world_id)
@@ -355,7 +355,7 @@ async def _auto_simulate_cpu_rounds(world_id: str, leagues: list[League], curren
                 await reset_yellow_cards_on_second_turn(due_round, world_id)
             results.extend(await simulate_league_round_matches(
                 league, due_round, user_team_id=user_team_id, skip_user_match=True,
-                through_date=current_date,
+                through_date=current_date, cache=cache,
             ))
     return results
 
@@ -723,6 +723,12 @@ async def advance_day(user_id: str = "default", world_id: str = "legacy"):
     stopped_for_match = False
     stopped_for_proposal = False
 
+    # Cache de elenco/tecnicos do clique inteiro: times/jogadores/tecnicos
+    # sao carregados em lote na primeira vez que um time aparece numa
+    # partida e reaproveitados em todas as rodadas/dias deste clique.
+    from services.match_day_cache import MatchDayCache
+    cpu_cache = MatchDayCache(world_id)
+
     for _ in range(MAX_ADVANCE_DAYS):
         state.current_day += 1
         if state.current_phase == "preseason" and _game_current_date(state) >= datetime(state.current_season, 4, 1):
@@ -749,18 +755,32 @@ async def advance_day(user_id: str = "default", world_id: str = "legacy"):
         _mark("finance", t0)
 
         # Jogos de CPU agendados ate esta data sao simulados quando o dia e processado.
+        # cpu_cache carrega elencos/tecnicos em lote (so na 1a vez que cada
+        # time aparece) e so grava no banco ao final de cada rodada - o
+        # mercado, logo a seguir, sempre le o estado ja gravado.
         t0 = time.perf_counter()
-        await _auto_simulate_cpu_rounds(world_id, leagues, current_date)
+        await _auto_simulate_cpu_rounds(world_id, leagues, current_date, cache=cpu_cache)
         _mark("cpu_matches", t0)
 
         t0 = time.perf_counter()
         await notify_user_expiring_contracts(world_id, current_date)
-        day_proposals = await TransferService.generate_cpu_market_activity(state.current_day, world_id=world_id)
+        # Times/jogadores/PlayerStats do mundo carregados uma vez e
+        # reaproveitados pelas N chamadas de mercado (uma por pais) deste
+        # dia, em vez de cada uma recarregar tudo de novo.
+        from models.player_stats import PlayerStats
+        market_world_teams = await Team.find(Team.world_id == world_id).to_list()
+        market_world_players = [p for p in await Player.find(Player.world_id == world_id).to_list() if not p.is_retired]
+        market_world_stats = {s.player_id: s for s in await PlayerStats.find(PlayerStats.world_id == world_id).to_list()}
+        day_proposals = await TransferService.generate_cpu_market_activity(
+            state.current_day, world_id=world_id,
+            world_teams=market_world_teams, world_players=market_world_players, world_stats=market_world_stats,
+        )
         for europe_country in EUROPE_COUNTRIES:
             if user_team_for_market and user_team_for_market.country == europe_country:
                 continue  # já coberto pela chamada acima (mercado do próprio time do usuário)
             day_proposals += await TransferService.generate_cpu_market_activity(
                 state.current_day, world_id=world_id, country=europe_country,
+                world_teams=market_world_teams, world_players=market_world_players, world_stats=market_world_stats,
             )
         due_proposals += await TransferService.resolve_pending_proposals(state.current_day, world_id=world_id)
         due_proposals += await TransferService.resolve_loan_offers(state.current_day, world_id=world_id)

@@ -54,7 +54,13 @@ class SimulateUserMatchRequest(BaseModel):
     world_id: str = "legacy"
 
 
-async def apply_match_to_standings(league_id: str, home_team_id: str, away_team_id: str, score: dict, world_id: str = "legacy"):
+async def apply_match_to_standings(league_id: str, home_team_id: str, away_team_id: str, score: dict, world_id: str = "legacy",
+                                    standings_cache: Optional[dict] = None, dirty_sink: Optional[set] = None):
+    """standings_cache (chave team_id), quando informado, e mutado em
+    memoria sem gravar no banco; os ids alterados sao adicionados a
+    dirty_sink para o chamador gravar tudo de uma vez ao final da rodada.
+    Sem standings_cache, mantem o comportamento antigo (1 leitura + 1
+    gravacao por time, na hora)."""
     h_goals = score["home"]
     a_goals = score["away"]
 
@@ -69,11 +75,14 @@ async def apply_match_to_standings(league_id: str, home_team_id: str, away_team_
         (home_team_id, h_goals, a_goals, h_res),
         (away_team_id, a_goals, h_goals, a_res),
     ]:
-        st = await Standings.find_one(
-            Standings.league_id == league_id,
-            Standings.team_id  == team_id,
-            Standings.world_id == world_id,
-        )
+        if standings_cache is not None:
+            st = standings_cache.get(team_id)
+        else:
+            st = await Standings.find_one(
+                Standings.league_id == league_id,
+                Standings.team_id  == team_id,
+                Standings.world_id == world_id,
+            )
         if st:
             st.played         += 1
             st.goals_for      += gf
@@ -88,7 +97,11 @@ async def apply_match_to_standings(league_id: str, home_team_id: str, away_team_
             else:
                 st.lost   += 1
             st.form = (st.form + [res])[-5:]
-            await st.replace()
+            if standings_cache is not None:
+                if dirty_sink is not None:
+                    dirty_sink.add(team_id)
+            else:
+                await st.replace()
 
 
 async def update_standings_positions(league_id: str, world_id: str = "legacy"):
@@ -99,13 +112,20 @@ async def update_standings_positions(league_id: str, world_id: str = "legacy"):
         await row.replace()
 
 
-async def calculate_attendance(home_team_id: str, league_id: str, world_id: str = "legacy") -> tuple[int, int]:
-    stadium = await Stadium.find_one(Stadium.team_id == home_team_id, Stadium.world_id == world_id)
+async def calculate_attendance(home_team_id: str, league_id: str, world_id: str = "legacy",
+                                standings_rows: Optional[list] = None, stadium_cache: Optional[dict] = None) -> tuple[int, int]:
+    if stadium_cache is not None:
+        stadium = stadium_cache.get(home_team_id)
+    else:
+        stadium = await Stadium.find_one(Stadium.team_id == home_team_id, Stadium.world_id == world_id)
     if not stadium:
         return 0, 0
 
-    rows = await Standings.find(Standings.league_id == league_id, Standings.world_id == world_id).to_list()
-    rows.sort(key=lambda s: (-s.points, -s.goal_difference, -s.goals_for))
+    if standings_rows is not None:
+        rows = standings_rows
+    else:
+        rows = await Standings.find(Standings.league_id == league_id, Standings.world_id == world_id).to_list()
+    rows = sorted(rows, key=lambda s: (-s.points, -s.goal_difference, -s.goals_for))
     position = 10
     for i, row in enumerate(rows):
         if row.team_id == home_team_id:
@@ -153,10 +173,10 @@ async def process_league_completion_if_finished(league: League, rnd: Round) -> l
     return []
 
 
-async def apply_match_suspensions(team: Team, round_number: int) -> Team:
+async def apply_match_suspensions(team: Team, round_number: int, player_cache: Optional[dict] = None) -> Team:
     suspended_ids = set()
     for pid in team.starter_ids + team.bench_ids:
-        player = await get_in_world(Player, pid, team.world_id)
+        player = player_cache.get(str(pid)) if player_cache is not None else await get_in_world(Player, pid, team.world_id)
         if player and player.suspended_until_round >= round_number:
             suspended_ids.add(pid)
 
@@ -199,7 +219,13 @@ def _cpu_lineup_score(player: Player) -> float:
     return overall
 
 
-async def apply_cpu_lineup_rotation(team: Team, persist: bool = True, player_cache: Optional[dict] = None) -> Team:
+async def apply_cpu_lineup_rotation(team: Team, persist: bool = True, player_cache: Optional[dict] = None,
+                                     match_day_cache=None) -> Team:
+    """match_day_cache, quando informado, substitui a gravacao imediata
+    (team.replace()) por uma marcacao "suja" no cache do avanco de dia, que
+    grava tudo de uma vez ao final do processamento. So e seguro passar
+    quando o chamador ja garante que `team` nunca e o clube do usuario
+    (ex.: simulate_league_round_matches, que pula a partida do usuario)."""
     roster_ids = list(dict.fromkeys([*(team.starter_ids or []), *(team.bench_ids or [])]))
     players = []
     for player_id in roster_ids:
@@ -260,9 +286,12 @@ async def apply_cpu_lineup_rotation(team: Team, persist: bool = True, player_cac
     team.starter_ids = starter_ids
     team.bench_ids = bench_ids
     if persist:
-        user_team = await UserTeam.find_one(UserTeam.world_id == team.world_id)
-        if not user_team or str(team.id) != user_team.team_id:
-            await team.replace()
+        if match_day_cache is not None:
+            match_day_cache.mark_team_dirty(team.id)
+        else:
+            user_team = await UserTeam.find_one(UserTeam.world_id == team.world_id)
+            if not user_team or str(team.id) != user_team.team_id:
+                await team.replace()
     return team
 
 
@@ -542,45 +571,87 @@ async def simulate_league_round_matches(
     user_team_id: Optional[str] = None,
     skip_user_match: bool = True,
     through_date: Optional[datetime] = None,
+    cache=None,
 ) -> list[dict]:
     """Simula as partidas pendentes de `round_number`. Quando `through_date` e
     informado, so simula as partidas cujo scheduled_date ja chegou (rodada
     parcial - os dias sorteados de qui a seg podem estar em dias diferentes);
     sem ele, simula a rodada inteira (comportamento antigo, usado por quem
-    ainda chama sem esse parametro)."""
+    ainda chama sem esse parametro).
+
+    `cache`, quando informado (MatchDayCache), evita releituras individuais
+    de Team/Player/Coach por partida (elas ja foram carregadas em lote pelo
+    chamador) e acumula as gravacoes de time/jogador para um flush() unico
+    do chamador. Sem `cache`, o comportamento (e o numero de consultas) e
+    identico ao de antes desta otimizacao - mesmo assim o round ganha cache
+    local de Standings/Stadium para nao reler a cada partida da mesma rodada."""
     rnd = next((r for r in league.rounds if r.round_number == round_number), None)
     if not rnd:
         return []
 
     from engine.simulation import simulate_match
     from routes.match_route import update_player_stats
+    from services.manager_service import review_match
+    from services.match_day_cache import MatchDayCache
 
+    owns_cache = cache is None
+    if owns_cache:
+        cache = MatchDayCache(league.world_id)
+
+    pending_matches = [
+        m for m in rnd.matches
+        if not m.played
+        and not (through_date is not None and m.scheduled_date and m.scheduled_date.date() > through_date.date())
+        and not (skip_user_match and user_team_id and user_team_id in (m.home_team_id, m.away_team_id))
+    ]
     results = []
-    for m in rnd.matches:
-        if m.played:
-            continue
-        if through_date is not None and m.scheduled_date and m.scheduled_date.date() > through_date.date():
-            continue
-        if skip_user_match and user_team_id and user_team_id in (m.home_team_id, m.away_team_id):
-            continue
+    standings_by_team: dict = {}
+    dirty_standings_ids: set[str] = set()
+    stadium_by_team: dict = {}
 
-        home = await get_in_world(Team, m.home_team_id, league.world_id)
-        away = await get_in_world(Team, m.away_team_id, league.world_id)
+    if pending_matches:
+        team_ids_this_round = {tid for m in pending_matches for tid in (m.home_team_id, m.away_team_id)}
+        await cache.ensure_teams(list(team_ids_this_round))
+
+        # Standings e estadios da rodada: 2 consultas em lote em vez de 2 por
+        # partida (apply_match_to_standings + calculate_attendance liam/gravavam
+        # um time de cada vez).
+        standings_rows = await Standings.find(Standings.league_id == str(league.id), Standings.world_id == league.world_id).to_list()
+        standings_by_team = {row.team_id: row for row in standings_rows}
+        stadium_rows = await Stadium.find({"team_id": {"$in": list(team_ids_this_round)}, "world_id": league.world_id}).to_list()
+        stadium_by_team = {row.team_id: row for row in stadium_rows}
+
+    for m in pending_matches:
+        home = cache.teams.get(m.home_team_id)
+        away = cache.teams.get(m.away_team_id)
         if not home or not away:
             continue
 
-        home = await apply_match_suspensions(home, round_number)
-        away = await apply_match_suspensions(away, round_number)
-        home = await apply_cpu_lineup_rotation(home)
-        away = await apply_cpu_lineup_rotation(away)
+        home = await apply_match_suspensions(home, round_number, player_cache=cache.players)
+        away = await apply_match_suspensions(away, round_number, player_cache=cache.players)
+        home = await apply_cpu_lineup_rotation(home, player_cache=cache.players, match_day_cache=cache)
+        away = await apply_cpu_lineup_rotation(away, player_cache=cache.players, match_day_cache=cache)
         lineup_snapshot = {
             "home_lineup": {"starter_ids": home.starter_ids, "bench_ids": home.bench_ids},
             "away_lineup": {"starter_ids": away.starter_ids, "bench_ids": away.bench_ids},
             "cpu_rotation": True,
         }
+        instructions = {
+            # so cache de elenco (evita releituras) - sem _simulation_lab,
+            # que ligaria comportamento de laboratorio (ex.: adaptacao
+            # tatica forcada no intervalo) que partidas normais de CPU nao
+            # tem no codigo original.
+            "_lab_context": {"players_by_id": cache.players, "coaches_by_team_id": cache.coaches},
+        }
         events, score, analysis, player_ratings, stamina_snapshots, pass_stats, opp_state = \
-            await simulate_match(home, away, {})
+            await simulate_match(home, away, instructions)
 
+        # Calcula a bilheteria antes de gravar a partida: evita o 2o write
+        # (insert + replace so para anexar attendance/ticket_revenue).
+        attendance, ticket_revenue = await calculate_attendance(
+            m.home_team_id, str(league.id), league.world_id,
+            standings_rows=list(standings_by_team.values()), stadium_cache=stadium_by_team,
+        )
         match_doc = Match(
             world_id=league.world_id,
             home_team_id=m.home_team_id,
@@ -595,26 +666,32 @@ async def simulate_league_round_matches(
             stamina_snapshots={str(k): v for k, v in stamina_snapshots.items()},
             match_instructions=lineup_snapshot,
             pass_stats=pass_stats,
+            attendance=attendance,
+            ticket_revenue=ticket_revenue,
         )
         await match_doc.insert()
-        await update_player_stats(match_doc, home, away, pass_stats, round_number)
+        await update_player_stats(match_doc, home, away, pass_stats, round_number, player_cache=cache.players)
 
         m.match_id = str(match_doc.id)
         m.played = True
-        await apply_match_to_standings(str(league.id), m.home_team_id, m.away_team_id, score, league.world_id)
-        from services.manager_service import review_match
-        await review_match(league.world_id, m.home_team_id, m.away_team_id, int(score["home"]), int(score["away"]), str(league.id), round_number, league.season)
-        await review_match(league.world_id, m.away_team_id, m.home_team_id, int(score["away"]), int(score["home"]), str(league.id), round_number, league.season)
+        await apply_match_to_standings(
+            str(league.id), m.home_team_id, m.away_team_id, score, league.world_id,
+            standings_cache=standings_by_team, dirty_sink=dirty_standings_ids,
+        )
+        await review_match(
+            league.world_id, m.home_team_id, m.away_team_id, int(score["home"]), int(score["away"]), str(league.id), round_number, league.season,
+            team_cache=cache.teams, coach_cache=cache.coaches, standings_rows=list(standings_by_team.values()),
+        )
+        await review_match(
+            league.world_id, m.away_team_id, m.home_team_id, int(score["away"]), int(score["home"]), str(league.id), round_number, league.season,
+            team_cache=cache.teams, coach_cache=cache.coaches, standings_rows=list(standings_by_team.values()),
+        )
 
-        attendance, ticket_revenue = await calculate_attendance(m.home_team_id, str(league.id), league.world_id)
-        match_doc.attendance = attendance
-        match_doc.ticket_revenue = ticket_revenue
-        await match_doc.replace()
         if ticket_revenue > 0:
-            home_for_finance = await get_in_world(Team, m.home_team_id, league.world_id)
+            home_for_finance = cache.teams.get(m.home_team_id)
             if home_for_finance:
                 home_for_finance.finances.balance += ticket_revenue
-                await home_for_finance.replace()
+                cache.mark_team_dirty(home_for_finance.id)
                 await Transaction(
                     world_id=league.world_id,
                     team_id=m.home_team_id,
@@ -639,6 +716,19 @@ async def simulate_league_round_matches(
             "ticket_revenue": ticket_revenue,
         })
 
+    if dirty_standings_ids:
+        from beanie import BulkWriter
+        async with BulkWriter() as bw:
+            for team_id in dirty_standings_ids:
+                await standings_by_team[team_id].replace(bulk_writer=bw)
+
+    # Grava times/jogadores sujos (rotacao de elenco, bilheteria, stats,
+    # suspensao) AGORA, antes de qualquer coisa que possa reler Team/Player
+    # direto do banco (premiacao de fim de liga, proxima rodada etc.) -
+    # mesmo quando o cache e compartilhado pelo chamador para o clique
+    # inteiro, senao uma releitura fresca acharia o saldo/elenco desatualizado.
+    await cache.flush()
+
     final_prizes = await process_league_completion_if_finished(league, rnd)
     await expire_notifications_for_round(league.teams, round_number + 1, league.world_id)
     await league.replace()
@@ -653,6 +743,9 @@ async def simulate_league_round_matches(
 
     if final_prizes:
         results.append({"league_id": str(league.id), "final_prizes": final_prizes})
+
+    if owns_cache:
+        await cache.flush()
     return results
 
 

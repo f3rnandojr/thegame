@@ -687,7 +687,11 @@ def apply_tactical_positions(players, tactical_positions: dict[str, str] | None)
 async def simulate_match(home_team, away_team, match_instructions: dict | None = None):
     instructions = match_instructions or {}
     lab_mode = instructions.get("_simulation_lab") is True
-    lab_context = instructions.get("_lab_context") if lab_mode else None
+    # lab_context (cache de elenco/tecnicos) e independente de lab_mode: usado
+    # tambem no avanco de dia normal para evitar releituras, sem ligar o
+    # comportamento de IA/adaptacao de lab_mode (que so se aplica a laboratorio
+    # de simulacao de verdade, nao a partidas normais de CPU).
+    lab_context = instructions.get("_lab_context")
     cached_players = (lab_context or {}).get("players_by_id") or {}
     cached_coaches = (lab_context or {}).get("coaches_by_team_id") or {}
 

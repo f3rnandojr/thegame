@@ -775,8 +775,13 @@ class TransferService:
             await notification.insert()
 
     @staticmethod
-    async def generate_cpu_market_activity(current_day: int, max_new_proposals: int = 8, world_id: str = "legacy", country: str | None = None) -> list[TransferProposal]:
-        teams = await Team.find(Team.world_id == world_id).to_list()
+    async def generate_cpu_market_activity(current_day: int, max_new_proposals: int = 8, world_id: str = "legacy", country: str | None = None,
+                                            world_teams: list | None = None, world_players: list | None = None,
+                                            world_stats: dict | None = None) -> list[TransferProposal]:
+        """world_teams/world_players/world_stats, quando informados, evitam
+        recarregar TODO o mundo (times+jogadores+stats) a cada pais do loop
+        do avanco de dia - o chamador carrega uma vez e reaproveita."""
+        teams = world_teams if world_teams is not None else await Team.find(Team.world_id == world_id).to_list()
         teams_by_id_for_country = {str(team.id): team for team in teams}
 
         # Busca TODAS as propostas ativas do mundo de uma vez (uma query) em vez
@@ -825,7 +830,7 @@ class TransferService:
             for team in teams
             if str(team.id) != excluded_team_id and (team.country or market_country) == market_country
         ]
-        players = [
+        players = world_players if world_players is not None else [
             player for player in await Player.find(Player.world_id == world_id).to_list()
             if not player.is_retired
         ]
@@ -862,7 +867,7 @@ class TransferService:
             if player.team_id:
                 players_by_team.setdefault(player.team_id, []).append(player)
         teams_by_id = {str(team.id): team for team in teams}
-        stats_by_player_id = {
+        stats_by_player_id = world_stats if world_stats is not None else {
             stats.player_id: stats
             for stats in await PlayerStats.find(PlayerStats.world_id == world_id).to_list()
             if stats.player_id

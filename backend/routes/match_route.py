@@ -6,6 +6,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional
 from datetime import datetime
+from beanie import BulkWriter
 from models.team  import Team
 from models.player import Player
 from models.match import Match, MatchInstructions, MatchResult
@@ -18,7 +19,12 @@ router = APIRouter(prefix="/match", tags=["match"])
 LIVE_MATCH_SESSIONS: dict[str, dict] = {}
 
 
-async def update_player_stats(match, home_team, away_team, pass_stats, current_round: Optional[int] = None):
+async def update_player_stats(match, home_team, away_team, pass_stats, current_round: Optional[int] = None,
+                               player_cache: Optional[dict] = None):
+    """player_cache, quando informado (chave = str(player.id)), evita a
+    releitura de Player no banco: usa os objetos ja carregados em lote pelo
+    avanco de dia (services/match_day_cache.py) e acumula as gravacoes em um
+    unico BulkWriter em vez de 1 insert/replace por jogador."""
     from models.player_stats import PlayerStats, MatchEntry, SeasonStats
 
     home_name = home_team.name
@@ -74,12 +80,16 @@ async def update_player_stats(match, home_team, away_team, pass_stats, current_r
     from models.player import Player
     from models.league import League
     from models.game_state import GameState
-    all_players = await Player.find(
-        {
-            "team_id": {"$in": [str(home_team.id), str(away_team.id)]},
-            "world_id": world_id,
-        }
-    ).to_list()
+    if player_cache is not None:
+        team_ids = {str(home_team.id), str(away_team.id)}
+        all_players = [p for p in player_cache.values() if p.team_id in team_ids]
+    else:
+        all_players = await Player.find(
+            {
+                "team_id": {"$in": [str(home_team.id), str(away_team.id)]},
+                "world_id": world_id,
+            }
+        ).to_list()
     player_map = {p.name: p for p in all_players}
     season_year = None
     if getattr(match, "league_id", None):
@@ -93,183 +103,204 @@ async def update_player_stats(match, home_team, away_team, pass_stats, current_r
         state = await GameState.find_one(GameState.world_id == world_id)
         season_year = int(state.current_season) if state else None
 
-    injured_names = {event.player_name for event in match.events if event.type == "injury" and event.player_name}
-    for injured_name in injured_names:
-        injured_player = player_map.get(injured_name)
-        if injured_player:
-            injured_player.injuries_this_season = int(injured_player.injuries_this_season or 0) + 1
-            await injured_player.replace()
+    # Todas as gravacoes de jogador desta partida (lesao, PlayerStats,
+    # suspensao disciplinar, fitness pos-jogo) num unico BulkWriter: 1
+    # round-trip ao banco em vez de 1 por jogador.
+    # BulkWriter nao mistura colecoes: um para Player (lesao, suspensao
+    # disciplinar, fitness pos-jogo) e outro para PlayerStats.
+    async with BulkWriter() as bw_players, BulkWriter() as bw_stats:
+        injured_names = {event.player_name for event in match.events if event.type == "injury" and event.player_name}
+        for injured_name in injured_names:
+            injured_player = player_map.get(injured_name)
+            if injured_player:
+                injured_player.injuries_this_season = int(injured_player.injuries_this_season or 0) + 1
+                await injured_player.replace(bulk_writer=bw_players)
 
-    for name, rating in (match.player_ratings or {}).items():
-        if name in player_events:
-            continue
-        player = player_map.get(name)
-        if not player:
-            continue
-        player_events[name] = {
-            "goals": 0, "assists": 0, "tackles": 0,
-            "fouls": 0, "yellow_card": False, "red_card": False,
-            "yellow_cards": 0, "red_card_detail": "",
-            "shots": 0, "saves": 0,
-            "penalties_saved": 0, "penalties_scored": 0, "penalties_missed": 0,
-            "team": "home" if player.team_id == str(home_team.id) else "away",
-        }
+        for name, rating in (match.player_ratings or {}).items():
+            if name in player_events:
+                continue
+            player = player_map.get(name)
+            if not player:
+                continue
+            player_events[name] = {
+                "goals": 0, "assists": 0, "tackles": 0,
+                "fouls": 0, "yellow_card": False, "red_card": False,
+                "yellow_cards": 0, "red_card_detail": "",
+                "shots": 0, "saves": 0,
+                "penalties_saved": 0, "penalties_scored": 0, "penalties_missed": 0,
+                "team": "home" if player.team_id == str(home_team.id) else "away",
+            }
 
-    # GK-specific stats: goals_conceded, clean_sheet, save_percentage
-    for name, ev_data in player_events.items():
-        player = player_map.get(name)
-        if not player or player.position.value != "GK":
-            continue
-        if player.team_id == str(home_team.id):
-            goals_conceded = match.score.away
-        else:
-            goals_conceded = match.score.home
-        clean_sheet = goals_conceded == 0
-        saves = ev_data["saves"]
-        total_faced = saves + goals_conceded
-        save_pct = round(saves / total_faced * 100, 1) if total_faced > 0 else 0.0
-        ev_data["goals_conceded"] = goals_conceded
-        ev_data["clean_sheet"]    = clean_sheet
-        ev_data["save_percentage"] = save_pct
+        # GK-specific stats: goals_conceded, clean_sheet, save_percentage
+        for name, ev_data in player_events.items():
+            player = player_map.get(name)
+            if not player or player.position.value != "GK":
+                continue
+            if player.team_id == str(home_team.id):
+                goals_conceded = match.score.away
+            else:
+                goals_conceded = match.score.home
+            clean_sheet = goals_conceded == 0
+            saves = ev_data["saves"]
+            total_faced = saves + goals_conceded
+            save_pct = round(saves / total_faced * 100, 1) if total_faced > 0 else 0.0
+            ev_data["goals_conceded"] = goals_conceded
+            ev_data["clean_sheet"]    = clean_sheet
+            ev_data["save_percentage"] = save_pct
 
-    for name, events in player_events.items():
-        rating    = match.player_ratings.get(name, 6.0)
-        ps        = pass_stats.get(name, {})
-        attempted = ps.get("attempted", 0)
-        completed = ps.get("completed", 0)
-        accuracy  = ps.get("accuracy", 0.0)
+        # PlayerStats existentes: 1 consulta em lote (por player_id) em vez de
+        # 1 find_one por jogador.
+        player_ids_for_stats = [
+            str(player_map[name].id) for name in player_events if player_map.get(name)
+        ]
+        existing_stats_by_player_id = {}
+        if player_ids_for_stats:
+            for stats_doc in await PlayerStats.find(
+                {"player_id": {"$in": player_ids_for_stats}, "world_id": world_id}
+            ).to_list():
+                existing_stats_by_player_id[stats_doc.player_id] = stats_doc
 
-        player        = player_map.get(name)
-        team_id       = player.team_id if player else None
-        position      = player.position.value if player and player.position else None
-        tactical_role = player.tactical_role.value if player and player.tactical_role else None
-        player_id     = str(player.id) if player else None
-        is_gk         = position == "GK"
+        for name, events in player_events.items():
+            rating    = match.player_ratings.get(name, 6.0)
+            ps        = pass_stats.get(name, {})
+            attempted = ps.get("attempted", 0)
+            completed = ps.get("completed", 0)
+            accuracy  = ps.get("accuracy", 0.0)
 
-        opponent = away_name if events["team"] == "home" else home_name
+            player        = player_map.get(name)
+            team_id       = player.team_id if player else None
+            position      = player.position.value if player and player.position else None
+            tactical_role = player.tactical_role.value if player and player.tactical_role else None
+            player_id     = str(player.id) if player else None
+            is_gk         = position == "GK"
 
-        minutes = 90
-        for ev in match.events:
-            if ev.type == "substitution" and ev.detail:
-                saiu = ev.detail.split(";")[0].replace("Saiu: ", "").strip()
-                if saiu == name:
-                    minutes = ev.minute
-                    break
-                if ev.player_name == name:
-                    minutes = 90 - ev.minute
-                    break
+            opponent = away_name if events["team"] == "home" else home_name
 
-        entry = MatchEntry(
-            match_id=str(match.id),
-            season=season_year,
-            opponent=opponent,
-            date=match.played_at,
-            rating=rating,
-            goals=events["goals"],
-            assists=events["assists"],
-            tackles=events["tackles"],
-            fouls=events["fouls"],
-            yellow_card=events["yellow_card"],
-            red_card=events["red_card"],
-            passes_attempted=attempted,
-            passes_completed=completed,
-            pass_accuracy=accuracy,
-            minutes_played=minutes,
-            saves=events["saves"],
-            goals_conceded=events.get("goals_conceded", 0) if is_gk else 0,
-            clean_sheet=events.get("clean_sheet", False) if is_gk else False,
-            penalties_saved=events["penalties_saved"] if is_gk else 0,
-            penalties_scored=events["penalties_scored"] if not is_gk else 0,
-            penalties_missed=events["penalties_missed"] if not is_gk else 0,
-        )
+            minutes = 90
+            for ev in match.events:
+                if ev.type == "substitution" and ev.detail:
+                    saiu = ev.detail.split(";")[0].replace("Saiu: ", "").strip()
+                    if saiu == name:
+                        minutes = ev.minute
+                        break
+                    if ev.player_name == name:
+                        minutes = 90 - ev.minute
+                        break
 
-        if player_id:
-            existing = await PlayerStats.find_one(PlayerStats.player_id == player_id, PlayerStats.world_id == world_id)
-        else:
-            existing = await PlayerStats.find_one(
-                PlayerStats.player_name == name,
-                PlayerStats.current_team_id == team_id,
-                PlayerStats.world_id == world_id,
-            )
-
-        if not existing:
-            stats = SeasonStats(
-                matches_played=1,
-                minutes_played=minutes,
+            entry = MatchEntry(
+                match_id=str(match.id),
+                season=season_year,
+                opponent=opponent,
+                date=match.played_at,
+                rating=rating,
                 goals=events["goals"],
                 assists=events["assists"],
-                rating_average=rating,
-                rating_last_match=rating,
-                tackles_completed=events["tackles"],
-                fouls_committed=events["fouls"],
-                yellow_cards=1 if events["yellow_card"] else 0,
-                red_cards=1 if events["red_card"] else 0,
+                tackles=events["tackles"],
+                fouls=events["fouls"],
+                yellow_card=events["yellow_card"],
+                red_card=events["red_card"],
                 passes_attempted=attempted,
                 passes_completed=completed,
                 pass_accuracy=accuracy,
-                shots=events["shots"],
+                minutes_played=minutes,
                 saves=events["saves"],
                 goals_conceded=events.get("goals_conceded", 0) if is_gk else 0,
-                clean_sheets=1 if (is_gk and events.get("clean_sheet", False)) else 0,
-                save_percentage=events.get("save_percentage", 0.0) if is_gk else 0.0,
+                clean_sheet=events.get("clean_sheet", False) if is_gk else False,
                 penalties_saved=events["penalties_saved"] if is_gk else 0,
                 penalties_scored=events["penalties_scored"] if not is_gk else 0,
                 penalties_missed=events["penalties_missed"] if not is_gk else 0,
             )
-            await PlayerStats(
-                world_id=world_id,
-                player_id=player_id,
-                player_name=name,
-                current_team_id=team_id,
-                position=position,
-                tactical_role=tactical_role,
-                season_stats=stats,
-                match_history=[entry],
-            ).insert()
-        else:
-            prev_minutes = existing.season_stats.minutes_played
-            new_avg = round(
-                (existing.season_stats.rating_average * prev_minutes + rating * minutes)
-                / (prev_minutes + minutes), 2
-            ) if (prev_minutes + minutes) > 0 else rating
-            s = existing.season_stats
-            s.matches_played     += 1
-            s.minutes_played     += minutes
-            s.goals              += events["goals"]
-            s.assists            += events["assists"]
-            s.rating_average      = new_avg
-            s.rating_last_match   = rating
-            s.tackles_completed  += events["tackles"]
-            s.fouls_committed    += events["fouls"]
-            s.yellow_cards       += 1 if events["yellow_card"] else 0
-            s.red_cards          += 1 if events["red_card"] else 0
-            s.passes_attempted   += attempted
-            s.passes_completed   += completed
-            s.pass_accuracy       = round(
-                s.passes_completed / s.passes_attempted * 100, 1
-            ) if s.passes_attempted > 0 else 0.0
-            s.shots              += events["shots"]
-            s.saves              += events["saves"]
-            if is_gk:
-                s.goals_conceded  += events.get("goals_conceded", 0)
-                s.clean_sheets    += 1 if events.get("clean_sheet", False) else 0
-                s.penalties_saved += events["penalties_saved"]
-                total_faced = s.saves + s.goals_conceded
-                s.save_percentage = round(
-                    s.saves / total_faced * 100, 1
-                ) if total_faced > 0 else 0.0
+
+            if player_id:
+                existing = existing_stats_by_player_id.get(player_id)
             else:
-                s.penalties_scored += events["penalties_scored"]
-                s.penalties_missed += events["penalties_missed"]
-            existing.match_history.append(entry)
-            existing.current_team_id = team_id
-            existing.updated_at = datetime.utcnow()
-            await existing.replace()
+                existing = await PlayerStats.find_one(
+                    PlayerStats.player_name == name,
+                    PlayerStats.current_team_id == team_id,
+                    PlayerStats.world_id == world_id,
+                )
 
-    if current_round is not None:
-        await apply_disciplinary_suspensions(player_events, player_map, current_round)
+            if not existing:
+                stats = SeasonStats(
+                    matches_played=1,
+                    minutes_played=minutes,
+                    goals=events["goals"],
+                    assists=events["assists"],
+                    rating_average=rating,
+                    rating_last_match=rating,
+                    tackles_completed=events["tackles"],
+                    fouls_committed=events["fouls"],
+                    yellow_cards=1 if events["yellow_card"] else 0,
+                    red_cards=1 if events["red_card"] else 0,
+                    passes_attempted=attempted,
+                    passes_completed=completed,
+                    pass_accuracy=accuracy,
+                    shots=events["shots"],
+                    saves=events["saves"],
+                    goals_conceded=events.get("goals_conceded", 0) if is_gk else 0,
+                    clean_sheets=1 if (is_gk and events.get("clean_sheet", False)) else 0,
+                    save_percentage=events.get("save_percentage", 0.0) if is_gk else 0.0,
+                    penalties_saved=events["penalties_saved"] if is_gk else 0,
+                    penalties_scored=events["penalties_scored"] if not is_gk else 0,
+                    penalties_missed=events["penalties_missed"] if not is_gk else 0,
+                )
+                await PlayerStats.insert_one(
+                    PlayerStats(
+                        world_id=world_id,
+                        player_id=player_id,
+                        player_name=name,
+                        current_team_id=team_id,
+                        position=position,
+                        tactical_role=tactical_role,
+                        season_stats=stats,
+                        match_history=[entry],
+                    ),
+                    bulk_writer=bw_stats,
+                )
+            else:
+                prev_minutes = existing.season_stats.minutes_played
+                new_avg = round(
+                    (existing.season_stats.rating_average * prev_minutes + rating * minutes)
+                    / (prev_minutes + minutes), 2
+                ) if (prev_minutes + minutes) > 0 else rating
+                s = existing.season_stats
+                s.matches_played     += 1
+                s.minutes_played     += minutes
+                s.goals              += events["goals"]
+                s.assists            += events["assists"]
+                s.rating_average      = new_avg
+                s.rating_last_match   = rating
+                s.tackles_completed  += events["tackles"]
+                s.fouls_committed    += events["fouls"]
+                s.yellow_cards       += 1 if events["yellow_card"] else 0
+                s.red_cards          += 1 if events["red_card"] else 0
+                s.passes_attempted   += attempted
+                s.passes_completed   += completed
+                s.pass_accuracy       = round(
+                    s.passes_completed / s.passes_attempted * 100, 1
+                ) if s.passes_attempted > 0 else 0.0
+                s.shots              += events["shots"]
+                s.saves              += events["saves"]
+                if is_gk:
+                    s.goals_conceded  += events.get("goals_conceded", 0)
+                    s.clean_sheets    += 1 if events.get("clean_sheet", False) else 0
+                    s.penalties_saved += events["penalties_saved"]
+                    total_faced = s.saves + s.goals_conceded
+                    s.save_percentage = round(
+                        s.saves / total_faced * 100, 1
+                    ) if total_faced > 0 else 0.0
+                else:
+                    s.penalties_scored += events["penalties_scored"]
+                    s.penalties_missed += events["penalties_missed"]
+                existing.match_history.append(entry)
+                existing.current_team_id = team_id
+                existing.updated_at = datetime.utcnow()
+                await existing.replace(bulk_writer=bw_stats)
 
-    await apply_post_match_fitness(player_events, player_map, match.player_ratings or {}, match.events)
+        if current_round is not None:
+            await apply_disciplinary_suspensions(player_events, player_map, current_round, bulk_writer=bw_players)
+
+        await apply_post_match_fitness(player_events, player_map, match.player_ratings or {}, match.events, bulk_writer=bw_players)
 
 
 def played_minutes(player_name: str, events) -> int:
@@ -320,7 +351,7 @@ def match_stamina_drain(player: Player, minutes: int) -> int:
     return max(1, drain)
 
 
-async def apply_post_match_fitness(player_events, player_map, ratings, events):
+async def apply_post_match_fitness(player_events, player_map, ratings, events, bulk_writer: Optional[BulkWriter] = None):
     for name in player_events.keys():
         player = player_map.get(name)
         if not player:
@@ -350,10 +381,10 @@ async def apply_post_match_fitness(player_events, player_map, ratings, events):
         elif rating < 5.8:
             current_moral -= 0.10
         player.moral = max(1.0, min(10.0, round(current_moral, 2)))
-        await player.replace()
+        await player.replace(bulk_writer=bulk_writer)
 
 
-async def apply_disciplinary_suspensions(player_events, player_map, current_round: int):
+async def apply_disciplinary_suspensions(player_events, player_map, current_round: int, bulk_writer: Optional[BulkWriter] = None):
     for name, events in player_events.items():
         player = player_map.get(name)
         if not player:
@@ -366,7 +397,7 @@ async def apply_disciplinary_suspensions(player_events, player_map, current_roun
             else:
                 player.suspended_until_round = max(player.suspended_until_round, current_round + 2)
                 player.suspension_reason = "vermelho_direto"
-            await player.replace()
+            await player.replace(bulk_writer=bulk_writer)
             continue
 
         yellow_count = int(events.get("yellow_cards", 0) or 0)
@@ -378,7 +409,7 @@ async def apply_disciplinary_suspensions(player_events, player_map, current_roun
             player.yellow_cards_season = 0
             player.suspended_until_round = max(player.suspended_until_round, current_round + 1)
             player.suspension_reason = "amarelos"
-        await player.replace()
+        await player.replace(bulk_writer=bulk_writer)
 
 
 class SimulateRequest(BaseModel):

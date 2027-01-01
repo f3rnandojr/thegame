@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import random
 from datetime import datetime
+from typing import Optional
 
 from models.coach import Coach, CoachTitle
 from models.coach_history import CoachHistory
@@ -575,14 +576,18 @@ async def apply_end_season_coach_rules(
     return {"dismissed": dismissed, "vacancies_filled": vacancies_filled}
 
 
-async def review_match(world_id: str, team_id: str, opponent_id: str, goals_for: int, goals_against: int, league_id: str, round_number: int, season: str) -> None:
-    from models.league import League
-
-    team = await get_in_world(Team, team_id, world_id)
+async def review_match(world_id: str, team_id: str, opponent_id: str, goals_for: int, goals_against: int, league_id: str, round_number: int, season: str,
+                        team_cache: Optional[dict] = None, coach_cache: Optional[dict] = None,
+                        standings_rows: Optional[list] = None) -> None:
+    """team_cache/coach_cache/standings_rows, quando informados (vindos do
+    cache de elenco do avanco de dia), evitam releituras de Team/Coach/
+    Standings ja carregados para esta mesma rodada. De quebra, remove uma
+    leitura de League que nunca era usada aqui."""
+    team = (team_cache.get(team_id) if team_cache is not None else None) or await get_in_world(Team, team_id, world_id)
     if not team:
         return
-    opponent = await get_in_world(Team, opponent_id, world_id)
-    coach = await get_in_world(Coach, team.coach_id, world_id) if team.coach_id else None
+    opponent = (team_cache.get(opponent_id) if team_cache is not None else None) or await get_in_world(Team, opponent_id, world_id)
+    coach = ((coach_cache.get(str(team.coach_id)) if coach_cache is not None else None) or await get_in_world(Coach, team.coach_id, world_id)) if team.coach_id else None
     if coach is None:
         await fill_coach_vacancies(world_id, season)
         team = await get_in_world(Team, team_id, world_id)
@@ -618,9 +623,8 @@ async def review_match(world_id: str, team_id: str, opponent_id: str, goals_for:
     team.fan_confidence = max(0, min(100, previous_fans + fan_delta))
 
     goal = season_goal(team.division, team.prestige)
-    league = await get_in_world(League, league_id, world_id)
-    rows = await Standings.find(Standings.league_id == league_id, Standings.world_id == world_id).to_list()
-    rows.sort(key=lambda row: (-(row.points or 0), -(row.goal_difference or 0), -(row.goals_for or 0)))
+    rows = standings_rows if standings_rows is not None else await Standings.find(Standings.league_id == league_id, Standings.world_id == world_id).to_list()
+    rows = sorted(rows, key=lambda row: (-(row.points or 0), -(row.goal_difference or 0), -(row.goals_for or 0)))
     position = next((index + 1 for index, row in enumerate(rows) if row.team_id == team_id), len(rows) or 1)
     size = len(rows) or 1
     if goal == "promotion":
