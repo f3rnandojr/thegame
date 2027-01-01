@@ -1,6 +1,7 @@
 ﻿import { useEffect, useState } from 'react'
 import { teamsAPI, transferAPI } from '../services/api'
 import FlagBadge from './FlagBadge'
+import { isWeeklyWageCountry, displayWage, wageToMonthly } from '../utils/wages'
 
 const POSITIONS = [
   { value: '', label: 'Todas as posições' },
@@ -40,8 +41,14 @@ function formatMoney(value, isBrazil = false) {
   }).format(Number(value || 0))
 }
 
-function salaryPeriodLabel(isBrazil = false) {
-  return isBrazil ? 'mês' : 'sem'
+// Salario: clubes europeus pagam por semana, o resto por mes (definido pelo
+// pais do clube, nao pela moeda exibida acima) -- ver src/utils/wages.js.
+function formatSalary(monthlySalary, country, isBrazil = false) {
+  return formatMoney(displayWage(monthlySalary, country), isBrazil)
+}
+
+function salaryPeriodLabel(country) {
+  return isWeeklyWageCountry(country) ? 'semana' : 'mês'
 }
 
 function formatCurrency(value) {
@@ -220,7 +227,8 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
   }
 
   function guaranteedContractValue() {
-    const periods = userSalaryIsBrazil() ? 12 : 52
+    // freeAgentSalary ja esta na unidade exibida (semana na Europa, mes no resto).
+    const periods = isWeeklyWageCountry(userTeamCountry) ? 52 : 12
     return (Number(freeAgentSalary || 0) * Number(contractYears || 1) * periods) + signingBonusValue(selectedPlayer)
   }
 
@@ -229,7 +237,9 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
     setProposalModal(type)
     if (type === 'buy') setPurchaseValue(suggestedPurchaseValue(selectedPlayer))
     if (type === 'free_agent') {
-      setFreeAgentSalary(Math.max(Number(selectedPlayer.salary || 0), 35000))
+      const displayedCurrent = displayWage(selectedPlayer.salary || 0, userTeamCountry)
+      const floor = isWeeklyWageCountry(userTeamCountry) ? 8000 : 35000
+      setFreeAgentSalary(Math.max(displayedCurrent, floor))
       setContractYears(1)
     }
   }
@@ -248,7 +258,7 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
       }
       if (proposalModal === 'buy') payload.offered_value = Number(purchaseValue || 0)
       if (proposalModal === 'free_agent') {
-        payload.offered_salary = Number(freeAgentSalary || 0)
+        payload.offered_salary = wageToMonthly(freeAgentSalary, userTeamCountry)
         payload.offered_signing_bonus = signingBonusValue(selectedPlayer)
         payload.contract_duration_years = Number(contractYears || 1)
       }
@@ -466,7 +476,7 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
                     {selectedPlayer.team_name || 'Sem clube'} | Contrato: {formatContractEnd(selectedPlayer.contract_end)}
                   </div>
                   <div style={{ fontSize: 12, marginTop: 3, color: 'var(--text-muted)' }}>
-                    Salário: {formatMoney(selectedPlayer.salary, playerSalaryIsBrazil(selectedPlayer))}/{salaryPeriodLabel(playerSalaryIsBrazil(selectedPlayer))}
+                    Salário: {formatSalary(selectedPlayer.salary, selectedPlayer.team_country, playerSalaryIsBrazil(selectedPlayer))}/{salaryPeriodLabel(selectedPlayer.team_country)}
                   </div>
                   <div style={{ fontSize: 12, marginTop: 3, color: 'var(--text-muted)' }}>
                     Valor de mercado: {formatCurrency(selectedPlayer.market_value)}
@@ -602,7 +612,7 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
               </div>
               {selectedPlayer.salary > 0 && (
                 <div style={{ marginTop: 4, fontSize: 12, color: '#ffd740', fontFamily: 'var(--font-display)' }}>
-                  Salário atual: {formatMoney(selectedPlayer.salary, playerSalaryIsBrazil(selectedPlayer))}/{salaryPeriodLabel(playerSalaryIsBrazil(selectedPlayer))}
+                  Salário atual: {formatSalary(selectedPlayer.salary, selectedPlayer.team_country, playerSalaryIsBrazil(selectedPlayer))}/{salaryPeriodLabel(selectedPlayer.team_country)}
                 </div>
               )}
             </div>
@@ -638,7 +648,7 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
               {proposalModal === 'free_agent' && (
                 <>
                   <div>
-                    <label style={labelStyle}>Salário {userSalaryIsBrazil() ? 'Mensal' : 'Semanal'} Proposto</label>
+                    <label style={labelStyle}>Salário {isWeeklyWageCountry(userTeamCountry) ? 'Semanal' : 'Mensal'} Proposto</label>
                     <input
                       type="number"
                       min="0"

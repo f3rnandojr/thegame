@@ -7,6 +7,7 @@ import TransferSearch from '../components/TransferSearch'
 import NotificationsInbox from '../components/NotificationsInbox'
 import { countUnseen } from '../utils/notificationSeen'
 import FlagBadge from '../components/FlagBadge'
+import { isWeeklyWageCountry, displayWage, wageLabel, wageToMonthly } from '../utils/wages'
 
 const FX_EUR_BRL = 6
 
@@ -82,6 +83,7 @@ export default function SavePage({ navigate, saveId }) {
   const [saves, setSaves] = useState([])
   const [roster, setRoster] = useState(null)
   const [teamLogoUrl, setTeamLogoUrl] = useState(null)
+  const [userTeamCountry, setUserTeamCountry] = useState(null)
   const [loading, setLoading] = useState(true)
   const [message, setMessage] = useState('')
   const [trainingResults, setTrainingResults] = useState(null)
@@ -261,6 +263,7 @@ export default function SavePage({ navigate, saveId }) {
       setRoster(playersRes.data)
       const logo = teamRes.data?.logo_url || localStorage.getItem(`team_logo_${res.data.user_team_id}`) || null
       if (logo) setTeamLogoUrl(logo)
+      setUserTeamCountry(teamRes.data?.country || null)
       const statusRes = await trainingAPI.status(
         res.data.user_team_id,
         Number(res.data.season) || 2026,
@@ -377,7 +380,9 @@ export default function SavePage({ navigate, saveId }) {
   function openContractModal(player, action = 'renew') {
     setContractModalPlayer(player)
     setContractAction(action)
-    setContractSalary(Math.max(Number(player.salary || 0), 15000))
+    const displayedCurrent = displayWage(player.salary || 0, userTeamCountry)
+    const floor = isWeeklyWageCountry(userTeamCountry) ? 3500 : 15000
+    setContractSalary(Math.max(displayedCurrent, floor))
     setContractYears(1)
   }
 
@@ -398,7 +403,7 @@ export default function SavePage({ navigate, saveId }) {
       const playerId = contractModalPlayer._id
       const payload = { team_id: save.user_team_id }
       const res = contractAction === 'renew'
-        ? await playersAPI.renew(playerId, { ...payload, salary: Number(contractSalary || 0), years: Number(contractYears || 1) }, save.save_id)
+        ? await playersAPI.renew(playerId, { ...payload, salary: wageToMonthly(contractSalary, userTeamCountry), years: Number(contractYears || 1) }, save.save_id)
         : await playersAPI.terminate(playerId, payload, save.save_id)
       setMessage(res.data?.message || 'Contrato atualizado.')
       setContractModalPlayer(null)
@@ -866,7 +871,7 @@ export default function SavePage({ navigate, saveId }) {
           { key: 'minutes',       label: 'Minutos' },
           { key: 'morale',        label: 'Moral' },
           { key: 'market_value',  label: 'Valor' },
-          { key: 'salary',        label: 'Salário' },
+          { key: 'salary',        label: `Salário ${wageLabel(userTeamCountry)}` },
           { key: 'contract_end',  label: 'Contrato' },
         ]
         const sortValue = (p, key) => {
@@ -1000,7 +1005,7 @@ export default function SavePage({ navigate, saveId }) {
                   </span>
                 </span>
                 <span style={{ ...cellNum, color: '#e8e8ea', whiteSpace: 'nowrap' }}>{money(p.market_value)}</span>
-                <span style={{ ...cellNum, color: '#e8e8ea', whiteSpace: 'nowrap' }}>{money(Number(p.salary ?? 0))}</span>
+                <span style={{ ...cellNum, color: '#e8e8ea', whiteSpace: 'nowrap' }}>{money(displayWage(p.salary, userTeamCountry))}</span>
                 <span style={{ ...cellNum, color: contractSoon ? '#ffd740' : '#9aa0a6', whiteSpace: 'nowrap' }}>{contractEnd || '-'}</span>
               </div>,
             ]
@@ -1606,7 +1611,7 @@ export default function SavePage({ navigate, saveId }) {
                 <>
                   <div>
                     <label style={{ fontFamily: 'var(--font-display)', color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.1em', display: 'block', marginBottom: 7 }}>
-                      Salario semanal proposto
+                      Salário {isWeeklyWageCountry(userTeamCountry) ? 'semanal' : 'mensal'} proposto
                     </label>
                     <input
                       type="number"
@@ -1628,7 +1633,7 @@ export default function SavePage({ navigate, saveId }) {
                       {[1, 2, 3, 4, 5].map(year => <option key={year} value={year}>{year} {year === 1 ? 'Ano' : 'Anos'}</option>)}
                     </select>
                     <div style={{ marginTop: 8, color: 'var(--text-muted)', fontSize: 12 }}>
-                      Compromisso salarial: {money(Number(contractSalary || 0) * Number(contractYears || 1) * 52)}
+                      Compromisso salarial: {money(Number(contractSalary || 0) * Number(contractYears || 1) * (isWeeklyWageCountry(userTeamCountry) ? 52 : 12))}
                     </div>
                   </div>
                 </>

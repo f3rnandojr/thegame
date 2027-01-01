@@ -735,6 +735,11 @@ async def advance_day(user_id: str = "default", world_id: str = "legacy"):
         if month_key != state.last_finance_month:
             state.last_finance_month = month_key
             await process_monthly_finances(world_id, current_date)
+        # Folha semanal dos clubes europeus (jogadores+tecnico+staff+base),
+        # toda segunda-feira; sul-americanos continuam so no fechamento mensal.
+        if current_date.weekday() == 0:
+            from services.wage_service import process_weekly_wages
+            await process_weekly_wages(world_id, current_date)
         _mark("finance", t0)
 
         # Jogos de CPU agendados ate esta data sao simulados quando o dia e processado.

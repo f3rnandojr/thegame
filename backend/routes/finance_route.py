@@ -150,14 +150,24 @@ async def refresh_team_finance_snapshot(team: Team, now: Optional[datetime] = No
 
 
 async def process_monthly_finances(world_id: str, game_now: datetime) -> list[dict]:
-    """Runs once per in-game month per world: salaries (player + coach + staff +
-    academy) come out, sponsorship income comes in. Called from advance-day,
-    guarded there by GameState.last_finance_month so it never repeats."""
+    """Runs once per in-game month per world: sponsorship income comes in;
+    salaries (player + coach + staff + academy) come out too, exceto para
+    clubes europeus, que ja pagam essa folha toda segunda (services/wage_service.py)
+    -- aqui so entra o resto (bonus de assinatura + custo fixo), pra nao cobrar
+    salario duas vezes no mes. Called from advance-day, guarded there by
+    GameState.last_finance_month so it never repeats."""
+    from services.wage_service import pays_wages_weekly
+
     teams = await Team.find(Team.world_id == world_id).to_list()
     processed = []
     for team in teams:
         snapshot = await refresh_team_finance_snapshot(team, game_now, save=False)
-        net = snapshot["net"]
+        wage_total = snapshot["player_expenses"] + snapshot["coach_salary"] + snapshot["staff_salary"] + snapshot["academy_cost"]
+        if pays_wages_weekly(team.country):
+            cash_expenses = snapshot["expenses"] - wage_total
+        else:
+            cash_expenses = snapshot["expenses"]
+        net = snapshot["income"] - cash_expenses
         team.finances.balance += net
         team.is_in_debt = team.finances.balance < 0
         await team.replace()
@@ -179,7 +189,8 @@ async def process_monthly_finances(world_id: str, game_now: datetime) -> list[di
             category="monthly_finance",
             description=(
                 f"Fechamento mensal - patrocinio {snapshot['income']:,} / "
-                f"folha {snapshot['expenses']:,}"
+                f"despesas {cash_expenses:,}"
+                + (" (folha ja paga semanalmente)" if pays_wages_weekly(team.country) else "")
             ),
             amount=net,
             date=game_now,
