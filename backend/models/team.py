@@ -45,6 +45,9 @@ class Team(WorldDocument):
     loss_streak_alerted: bool = False
     external_id: Optional[str] = None
     source: Optional[str] = None
+    # "" (nenhuma), "champions", "europa" ou "conference" -- define a janela de
+    # dias da rodada (services/match_schedule_service.py). Vazio por enquanto.
+    european_competition: str = ""
 
     class Settings:
         name = "teams"

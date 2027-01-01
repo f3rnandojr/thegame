@@ -240,7 +240,7 @@ async def create_new_game_world(countries: list[str] | None = None) -> tuple[Gam
             if str(p.get("team_id")) in europe_ids or str(p.get("owner_team_id")) in europe_ids
         ])
         europe_coach_ids = {str(t["coach_id"]) for t in europe_teams if t.get("coach_id")}
-        coaches.extend([c for c in europe_snapshot["coaches"] if str(c["_id"]) in europe_coach_ids])
+        coaches.extend([c for c in europe_snapshot["coaches"] if str(c["_id"]) in europe_coach_ids or c.get("available")])
         europe_stadium_ids = {str(t["stadium_id"]) for t in europe_teams if t.get("stadium_id")}
         stadiums.extend([s for s in europe_snapshot.get("stadiums", []) if str(s["_id"]) in europe_stadium_ids])
 
@@ -425,6 +425,9 @@ async def _clone_world(snapshot: dict, allowed_team_ids: set[str] | None = None)
     leagues.sort(key=lambda league: (league.country, league.division))
     if not leagues:
         raise RuntimeError("O snapshot-base nao possui times suficientes para criar ligas.")
+
+    from services.match_schedule_service import redistribute_unplayed_rounds
+    await redistribute_unplayed_rounds(world_id, "2026")
 
     primary = next((league for league in leagues if league.country == "Brasil" and league.division == 2), leagues[0])
     save.league_id = str(primary.id)

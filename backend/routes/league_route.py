@@ -541,7 +541,13 @@ async def simulate_league_round_matches(
     round_number: int,
     user_team_id: Optional[str] = None,
     skip_user_match: bool = True,
+    through_date: Optional[datetime] = None,
 ) -> list[dict]:
+    """Simula as partidas pendentes de `round_number`. Quando `through_date` e
+    informado, so simula as partidas cujo scheduled_date ja chegou (rodada
+    parcial - os dias sorteados de qui a seg podem estar em dias diferentes);
+    sem ele, simula a rodada inteira (comportamento antigo, usado por quem
+    ainda chama sem esse parametro)."""
     rnd = next((r for r in league.rounds if r.round_number == round_number), None)
     if not rnd:
         return []
@@ -552,6 +558,8 @@ async def simulate_league_round_matches(
     results = []
     for m in rnd.matches:
         if m.played:
+            continue
+        if through_date is not None and m.scheduled_date and m.scheduled_date.date() > through_date.date():
             continue
         if skip_user_match and user_team_id and user_team_id in (m.home_team_id, m.away_team_id):
             continue
@@ -649,8 +657,12 @@ async def simulate_league_round_matches(
 
 
 async def parallel_calendar_leagues(base_league: League, round_number: int) -> list[League]:
+    # Os jogos de uma rodada agora podem estar espalhados entre qui e seg
+    # (sorteio por dia), entao "mesma rodada" compara a semana (ano+semana
+    # ISO), nao mais a data exata de uma unica partida.
     round_item = next((r for r in base_league.rounds if r.round_number == round_number), None)
-    base_date = round_item.matches[0].scheduled_date if round_item and round_item.matches else None
+    base_date = min((m.scheduled_date for m in round_item.matches), default=None) if round_item else None
+    base_week = base_date.isocalendar()[:2] if base_date else None
     leagues = await League.find(
         League.country == base_league.country,
         League.season == base_league.season,
@@ -662,9 +674,9 @@ async def parallel_calendar_leagues(base_league: League, round_number: int) -> l
         candidate_round = next((r for r in league.rounds if r.round_number == round_number), None)
         if not candidate_round:
             continue
-        if base_date and candidate_round.matches:
-            candidate_date = candidate_round.matches[0].scheduled_date
-            if candidate_date.date() != base_date.date():
+        if base_week and candidate_round.matches:
+            candidate_date = min(m.scheduled_date for m in candidate_round.matches)
+            if candidate_date.isocalendar()[:2] != base_week:
                 continue
         parallel.append(league)
 
@@ -673,12 +685,16 @@ async def parallel_calendar_leagues(base_league: League, round_number: int) -> l
 
 
 def due_round_numbers(league: League, through_date: datetime) -> list[int]:
+    """Rodada "due" = tem pelo menos 1 partida nao jogada cujo dia sorteado ja
+    chegou (os jogos de uma rodada podem estar espalhados entre qui e seg)."""
     due = []
     for round_item in league.rounds:
         if round_item.status == "played" or not round_item.matches:
             continue
-        scheduled_date = round_item.matches[0].scheduled_date
-        if scheduled_date.date() <= through_date.date():
+        if any(
+            not m.played and m.scheduled_date and m.scheduled_date.date() <= through_date.date()
+            for m in round_item.matches
+        ):
             due.append(round_item.round_number)
     return due
 
@@ -892,7 +908,7 @@ async def simulate_user_match(league_id: str, req: SimulateUserMatchRequest):
     except Exception as exc:
         print(f"[SAVE SNAPSHOT] Falha ao atualizar saves: {exc}")
 
-    base_date = rnd.matches[0].scheduled_date if rnd.matches else datetime.utcnow()
+    base_date = user_match.scheduled_date or datetime.utcnow()
     parallel_results = []
     for calendar_league in await parallel_calendar_leagues(league, req.round_number):
         for due_round in due_round_numbers(calendar_league, base_date):
@@ -904,6 +920,7 @@ async def simulate_user_match(league_id: str, req: SimulateUserMatchRequest):
                 due_round,
                 user_team_id=user_team_id,
                 skip_user_match=True,
+                through_date=base_date,
             ))
 
     return {

@@ -355,6 +355,7 @@ async def _auto_simulate_cpu_rounds(world_id: str, leagues: list[League], curren
                 await reset_yellow_cards_on_second_turn(due_round, world_id)
             results.extend(await simulate_league_round_matches(
                 league, due_round, user_team_id=user_team_id, skip_user_match=True,
+                through_date=current_date,
             ))
     return results
 

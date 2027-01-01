@@ -321,7 +321,10 @@ export default function LeaguePage({
     : null
   const hasUnplayedUserMatch = !!(userMatch && !userMatch.played)
   const seasonComplete = !!selected?.rounds?.length && selected.rounds.every(round => round.status === 'played')
-  const currentRoundDate = currentRound?.matches?.[0]?.scheduled_date ?? null
+  // Desde o sorteio de dias (qui-seg), partidas da mesma rodada podem ter
+  // datas diferentes: usa a data da partida do proprio usuario quando existe,
+  // em vez de matches[0] (que podia ser o jogo de outro clube, num dia depois).
+  const currentRoundDate = userMatch?.scheduled_date ?? currentRound?.matches?.[0]?.scheduled_date ?? null
   const currentDate = gameState?.current_date ?? null
   const canPlayCurrentRound = !currentRoundDate || !currentDate || dateOnly(currentDate) >= dateOnly(currentRoundDate)
   const playedRounds = selected?.rounds?.filter(round => round.status === 'played').length ?? 0
