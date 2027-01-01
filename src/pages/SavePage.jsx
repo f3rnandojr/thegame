@@ -8,6 +8,7 @@ import NotificationsInbox from '../components/NotificationsInbox'
 import { countUnseen } from '../utils/notificationSeen'
 import FlagBadge from '../components/FlagBadge'
 import { isWeeklyWageCountry, displayWage, wageLabel, wageToMonthly } from '../utils/wages'
+import { moraleLevel } from '../utils/morale'
 
 const FX_EUR_BRL = 6
 
@@ -812,13 +813,7 @@ export default function SavePage({ navigate, saveId }) {
           { id: 'MEI', label: 'MEI', positions: ['CM', 'CAM'] },
           { id: 'ATA', label: 'ATA', positions: ['LW', 'RW', 'ST'] },
         ]
-        const moraleColor = morale => {
-          if (morale >= 80) return '#00e676'
-          if (morale >= 65) return '#69f0ae'
-          if (morale >= 45) return '#ffd740'
-          if (morale >= 30) return '#ff8a65'
-          return '#ef5350'
-        }
+        const moraleColor = morale => moraleLevel(morale).color
         const valueTrend = player => {
           if (player.market_value_trend === 'up') return { icon: '↑', color: '#00e676' }
           if (player.market_value_trend === 'down') return { icon: '↓', color: '#ef5350' }
@@ -957,7 +952,6 @@ export default function SavePage({ navigate, saveId }) {
             const zebraBg = idx % 2 === 0 ? '#101014' : '#0b0b0f'
             const rowBg = isSelected ? '#1a1a1f' : zebraBg
             const stickyBg = rowBg
-            const moraleLow = morale < 40
             const rows = [
               <div
                 key={p._id}
@@ -999,9 +993,9 @@ export default function SavePage({ navigate, saveId }) {
                 <span style={{ paddingLeft: 4 }}><StarRating value={p.overall} /></span>
                 <span style={{ paddingLeft: 4 }}><StarRating value={p.potential} /></span>
                 <span style={{ ...cellNum, color: '#e8e8ea', paddingLeft: 4 }}>{(squadStats[p._id]?.minutes_played ?? 0) > 0 ? squadStats[p._id].minutes_played : '-'}</span>
-                <span title={`${morale}%`} style={{ display: 'flex', alignItems: 'center', minWidth: 0, paddingLeft: 4 }}>
+                <span title={`${moraleLevel(morale).label} (${morale}%)`} style={{ display: 'flex', alignItems: 'center', minWidth: 0, paddingLeft: 4 }}>
                   <span style={{ width: 40, height: 3, borderRadius: 999, background: 'rgba(255,255,255,0.1)', overflow: 'hidden', display: 'inline-block' }}>
-                    <span style={{ display: 'block', height: '100%', width: `${Math.max(0, Math.min(100, morale))}%`, background: moraleLow ? '#ef5350' : '#e8e8ea' }} />
+                    <span style={{ display: 'block', height: '100%', width: `${Math.max(0, Math.min(100, morale))}%`, background: moraleLevel(morale).color }} />
                   </span>
                 </span>
                 <span style={{ ...cellNum, color: '#e8e8ea', whiteSpace: 'nowrap' }}>{money(p.market_value)}</span>

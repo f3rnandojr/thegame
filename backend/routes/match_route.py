@@ -262,6 +262,7 @@ async def update_player_stats(match, home_team, away_team, pass_stats, current_r
                 s.penalties_scored += events["penalties_scored"]
                 s.penalties_missed += events["penalties_missed"]
             existing.match_history.append(entry)
+            existing.current_team_id = team_id
             existing.updated_at = datetime.utcnow()
             await existing.replace()
 

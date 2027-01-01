@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException, Query
 from typing import Optional
 from models.player_stats import PlayerStats, SeasonStats
+from models.player import Player
 
 router = APIRouter(prefix="/player-stats", tags=["player_stats"])
 
@@ -30,7 +31,17 @@ async def list_player_stats(
     if position:
         query["position"] = position
     if team_id:
-        query["current_team_id"] = team_id
+        # current_team_id no PlayerStats so e atualizado quando o jogador
+        # entra em campo; para um recem-contratado/emprestado que ainda nao
+        # jogou pelo novo clube, ele fica parado no time anterior. Resolve
+        # pelo elenco atual (Player.team_id) em vez desse campo, para nao
+        # esconder minutos ja jogados por transferencias/emprestimos.
+        roster_ids = [
+            str(p.id) for p in await Player.find(
+                Player.team_id == team_id, Player.world_id == world_id,
+            ).to_list()
+        ]
+        query["player_id"] = {"$in": roster_ids}
 
     sort_field = SORTABLE.get(sort_by, "season_stats.rating_average")
 
