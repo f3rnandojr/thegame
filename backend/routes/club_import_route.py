@@ -12,6 +12,7 @@ from services import club_import_service as svc
 from services.contract_rules import auto_renew_club_sponsorships
 from services.europe_lab_service import EUROPE_COUNTRIES
 from services.prestige_service import recalculate_world_prestige
+from services.world_scope import get_in_world
 
 router = APIRouter(prefix="/club-import", tags=["club-import"])
 
@@ -229,3 +230,57 @@ async def import_clubs(req: ImportClubsRequest):
         "skipped": skipped,
         "skipped_count": len(skipped),
     }
+
+
+@router.post("/teams/{team_id}/refresh-squad")
+async def refresh_squad(team_id: str, world_id: str = Query("legacy")):
+    """Traz pra um time ja importado (Mongo) os jogadores novos/movidos que
+    'Incluir Jogadores' gravou na base (CSV) - sem duplicar ninguem que ja
+    esta no time, sem mexer em transferencia/dinheiro, e refazendo a
+    escalacao por posicao no final."""
+    team = await get_in_world(Team, team_id, world_id)
+    if not team:
+        raise HTTPException(404, "Time nao encontrado.")
+    if not team.external_id or team.source != svc.SOURCE_NAME:
+        raise HTTPException(400, "Esse time nao veio da base de clubes - nao ha elenco pra atualizar.")
+
+    baseline_squad = svc.get_squad_for_club(team.external_id)
+    if not baseline_squad:
+        raise HTTPException(404, "Clube nao encontrado na base.")
+
+    existing_players = await Player.find(Player.world_id == world_id, Player.team_id == team_id).to_list()
+    existing_names = {svc._norm_name(p.name) for p in existing_players}
+
+    def _already_in_squad(name: str) -> bool:
+        key = svc._norm_name(name)
+        # Nome curto (CSV) vs nome completo (ja no time) - ex: "Florentino"
+        # vs "Florentino Luis" - nunca sao tratados como jogadores diferentes.
+        return any(key == n or key in n or n in key for n in existing_names if n)
+
+    wage_budget_annual = team.finances.wage_budget if team.finances else 0
+    added = []
+    for p in baseline_squad:
+        if _already_in_squad(p["name"]):
+            continue
+        salary = svc.calculate_monthly_salary(
+            market_value=p["market_value"], age=p["age"], overall=p["overall"],
+            is_starter=False, wage_budget_annual=wage_budget_annual,
+        )
+        player = Player(
+            world_id=world_id, name=p["name"], age=p["age"], nationality=p["nationality"],
+            position=p["position"], team_id=team_id, overall=p["overall"], potential=p["potential"],
+            market_value=p["market_value"], salary=salary, attributes=PlayerAttributes(**p["attributes"]),
+        )
+        await player.insert()
+        existing_players.append(player)
+        existing_names.add(svc._norm_name(p["name"]))
+        added.append(p["name"])
+
+    squad_for_lineup = [{"position": str(p.position.value if hasattr(p.position, "value") else p.position), "overall": p.overall} for p in existing_players]
+    starter_idx, _bench_idx = svc.assign_lineup_by_formation(squad_for_lineup)
+    starter_idx_set = set(starter_idx)
+    team.starter_ids = [str(existing_players[i].id) for i in starter_idx_set]
+    team.bench_ids = [str(p.id) for i, p in enumerate(existing_players) if i not in starter_idx_set]
+    await team.replace()
+
+    return {"added": added, "added_count": len(added), "squad_size": len(existing_players)}

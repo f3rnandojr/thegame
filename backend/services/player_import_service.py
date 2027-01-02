@@ -15,6 +15,56 @@ from services import club_import_service as svc
 MIN_SQUAD_SIZE = 18
 MAX_SQUAD_SIZE = 30
 
+# Traducao de nacionalidade pra desempate (nunca pra descartar candidato).
+# A base usa nomes em ingles (dataset Transfermarkt); o CSV pode vir em
+# portugues ou ingles — traduzimos nos dois sentidos antes de comparar.
+_EXTRA_NATIONALITY_PT = {
+    "Paraguay": "Paraguai", "Uruguay": "Uruguai", "Chile": "Chile",
+    "Senegal": "Senegal", "Nigeria": "Nigéria", "Morocco": "Marrocos",
+    "Algeria": "Argélia", "Egypt": "Egito", "Ivory Coast": "Costa do Marfim",
+    "Cameroon": "Camarões", "Ghana": "Gana", "Ecuador": "Equador",
+    "Peru": "Peru", "Bolivia": "Bolívia", "Venezuela": "Venezuela",
+    "Wales": "País de Gales", "Ireland": "Irlanda", "Finland": "Finlândia",
+    "Iceland": "Islândia", "Hungary": "Hungria", "Bulgaria": "Bulgária",
+    "Slovakia": "Eslováquia", "Slovenia": "Eslovênia", "Bosnia": "Bósnia",
+    "Albania": "Albânia", "Tunisia": "Tunísia", "Canada": "Canadá",
+    "Jamaica": "Jamaica", "Qatar": "Catar", "Israel": "Israel",
+}
+
+
+def _nationality_translations() -> dict[str, str]:
+    table = dict(svc.PT_COUNTRY_NAMES)
+    table.update(_EXTRA_NATIONALITY_PT)
+    reversed_table = {v: k for k, v in table.items()}
+    combined = dict(table)
+    combined.update(reversed_table)
+    return combined
+
+
+_NATIONALITY_TRANSLATIONS = _nationality_translations()
+
+
+def _nationality_matches(a: str, b: str) -> bool:
+    na, nb = _norm_name(a), _norm_name(b)
+    if na == nb:
+        return True
+    translated_a = _NATIONALITY_TRANSLATIONS.get(a)
+    translated_b = _NATIONALITY_TRANSLATIONS.get(b)
+    if translated_a and _norm_name(translated_a) == nb:
+        return True
+    if translated_b and _norm_name(translated_b) == na:
+        return True
+    return False
+
+
+# Grupos de posicao usados so pra desempate (nunca pra descartar candidato).
+POSITION_GROUPS = {
+    "GK": "gk",
+    "CB": "def", "LB": "def", "RB": "def",
+    "CDM": "mid", "CM": "mid", "CAM": "mid",
+    "LW": "att", "RW": "att", "ST": "att",
+}
+
 # Posicoes aceitas no CSV de importacao (formato curto tipo FIFA), com os
 # apelidos que o pedido pediu pra mapear.
 IMPORT_POSITION_ALIASES = {
@@ -135,6 +185,63 @@ def _fill_missing_attrs(position: str, attrs: dict, base_overall: int = 60) -> d
     return merged
 
 
+def build_candidates(row: dict, baseline_players: list[dict], destination_clubs: dict) -> list[dict]:
+    """Acha candidatos na base so pelo nome normalizado (sem acento/maiusculas),
+    em qualquer clube. Nacionalidade (traduzindo pt/en), idade (+-1) e grupo de
+    posicao so servem pra marcar 'match_quality' e ordenar - nunca descartam
+    um candidato de nome igual."""
+    name_key = _norm_name(row["name"])
+    candidates = []
+    for p in baseline_players:
+        if _norm_name(p["name"]) != name_key:
+            continue
+        same_position = p["position"] == row["position"]
+        same_group = POSITION_GROUPS.get(p["position"]) == POSITION_GROUPS.get(row["position"])
+        same_age = abs(p["age"] - row["age"]) <= 1
+        same_nationality = _nationality_matches(p["nationality"], row["nationality"])
+        score = sum([same_position, same_age, same_nationality, same_group])
+        club = destination_clubs.get(p["club_external_id"])
+        candidates.append({
+            "player_id": p["external_id"],
+            "current_club_id": p["club_external_id"],
+            "current_club_name": club["name"] if club else p["club_external_id"],
+            "age": p["age"],
+            "nationality": p["nationality"],
+            "position": p["position"],
+            "overall": p["overall"],
+            "exact_match": same_position and same_age and same_nationality,
+            "match_score": score,
+        })
+    candidates.sort(key=lambda c: -c["match_score"])
+    return candidates
+
+
+def search_players_by_name(query: str, limit: int = 30) -> list[dict]:
+    """Busca manual ('Buscar na base'): nome contem a busca, em qualquer clube."""
+    query_key = _norm_name(query)
+    if not query_key:
+        return []
+    destination_clubs = {c["external_id"]: c for c in svc._load_clubs()}
+    results = []
+    for p in svc._load_players():
+        if query_key not in _norm_name(p["name"]):
+            continue
+        club = destination_clubs.get(p["club_external_id"])
+        results.append({
+            "player_id": p["external_id"],
+            "current_club_id": p["club_external_id"],
+            "current_club_name": club["name"] if club else p["club_external_id"],
+            "name": p["name"],
+            "age": p["age"],
+            "nationality": p["nationality"],
+            "position": p["position"],
+            "overall": p["overall"],
+        })
+        if len(results) >= limit:
+            break
+    return results
+
+
 def build_review(csv_rows: list[dict], destination_external_id: str) -> dict:
     baseline_players = svc._load_players()
     destination_clubs = {c["external_id"]: c for c in svc._load_clubs()}
@@ -142,33 +249,16 @@ def build_review(csv_rows: list[dict], destination_external_id: str) -> dict:
 
     review_rows = []
     for i, row in enumerate(csv_rows):
-        candidates = []
-        name_key = _norm_name(row["name"])
-        for p in baseline_players:
-            if _norm_name(p["name"]) != name_key:
-                continue
-            if p["position"] != row["position"]:
-                continue
-            if abs(p["age"] - row["age"]) > 1:
-                continue
-            if _norm_name(p["nationality"]) != _norm_name(row["nationality"]):
-                continue
-            club = destination_clubs.get(p["club_external_id"])
-            candidates.append({
-                "player_id": p["external_id"],
-                "current_club_id": p["club_external_id"],
-                "current_club_name": club["name"] if club else p["club_external_id"],
-                "overall": p["overall"],
-            })
+        candidates = build_candidates(row, baseline_players, destination_clubs)
 
         attrs = _fill_missing_attrs(row["position"], row["attributes"])
         computed_overall = calc_overall(row["position"], attrs)
         estimated_value = row["market_value_csv"] or calc_market_value(computed_overall, row["age"])
         monthly_wage = round(row["weekly_wage"] * 52 / 12) if row["weekly_wage"] else None
 
-        if len(candidates) == 1:
+        if len(candidates) == 1 and candidates[0]["exact_match"]:
             default_action = "mover"
-        elif len(candidates) > 1:
+        elif len(candidates) >= 1:
             default_action = "escolher"
         else:
             default_action = "criar"
@@ -262,6 +352,12 @@ def apply_import(decisions: list[dict], destination_external_id: str) -> dict:
             for r in all_rows:
                 if r.get("player_id") == pid:
                     origin_club_id = r.get("current_club_id")
+            if origin_club_id == destination_external_id:
+                # Ja esta no clube de destino - nao e' uma movimentacao real.
+                ignored.append(d["name"])
+                continue
+            for r in all_rows:
+                if r.get("player_id") == pid:
                     r["current_club_id"] = destination_external_id
                     r["current_club_name"] = destination["name"]
                     r["current_club_domestic_competition_id"] = destination["competition_code"]
@@ -338,6 +434,7 @@ def apply_import(decisions: list[dict], destination_external_id: str) -> dict:
     svc._load_clubs.cache_clear()
     svc._load_players.cache_clear()
     svc._load_fc27_index.cache_clear()
+    svc._players_by_club.cache_clear()
 
     return {
         "backups": backups,
@@ -362,14 +459,17 @@ def compute_warnings(decisions: list[dict], destination_external_id: str) -> lis
         action = d.get("action")
         if action == "ignorar":
             continue
-        incoming += 1
-        if d["position"] == "GK":
-            dest_will_have_gk = True
         if action == "mover":
             pid = d.get("chosen_player_id") or (d["candidates"][0]["player_id"] if d["candidates"] else None)
             origin = next((c["current_club_id"] for c in d["candidates"] if c["player_id"] == pid), None)
+            if origin == destination_external_id:
+                # Ja esta no clube de destino - nao entra nem como entrada nem como saida.
+                continue
             if origin:
                 moved_out_by_club[origin] = moved_out_by_club.get(origin, 0) + 1
+        incoming += 1
+        if d["position"] == "GK":
+            dest_will_have_gk = True
 
     warnings = []
     final_dest_size = len(dest_squad) + incoming
@@ -385,3 +485,108 @@ def compute_warnings(decisions: list[dict], destination_external_id: str) -> lis
             warnings.append(f"{origin_club['name'] if origin_club else origin_id} ficaria com {origin_size} jogadores (menos de {MIN_SQUAD_SIZE}).")
 
     return warnings
+
+
+# ── Jogadores duplicados ──────────────────────────────────────────────────
+
+DISMISSED_DUPLICATES_PATH = Path(__file__).resolve().parent.parent / "data" / "dismissed_duplicates.json"
+
+
+def _load_dismissed_pairs() -> set[tuple[str, str]]:
+    if not DISMISSED_DUPLICATES_PATH.is_file():
+        return set()
+    import json
+    with DISMISSED_DUPLICATES_PATH.open(encoding="utf-8") as handle:
+        pairs = json.load(handle)
+    return {tuple(sorted(pair)) for pair in pairs}
+
+
+def _save_dismissed_pair(a: str, b: str) -> None:
+    import json
+    pairs = _load_dismissed_pairs()
+    pairs.add(tuple(sorted([a, b])))
+    DISMISSED_DUPLICATES_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with DISMISSED_DUPLICATES_PATH.open("w", encoding="utf-8") as handle:
+        json.dump([list(pair) for pair in pairs], handle)
+
+
+def _name_similarity(a: str, b: str) -> float:
+    import difflib
+    return difflib.SequenceMatcher(None, _norm_name(a), _norm_name(b)).ratio()
+
+
+def list_possible_duplicates(min_similarity: float = 0.88) -> list[dict]:
+    """Pares de jogadores da base com nome igual ou muito parecido, em
+    clubes diferentes (mesmo clube com 2 jogadores de nome igual nao entra
+    aqui - isso e' normal em elenco). Nunca exclui nada sozinho."""
+    destination_clubs = {c["external_id"]: c for c in svc._load_clubs()}
+    players = svc._load_players()
+    dismissed = _load_dismissed_pairs()
+
+    by_key: dict[str, list[dict]] = {}
+    for p in players:
+        key = _norm_name(p["name"])[:4]
+        by_key.setdefault(key, []).append(p)
+
+    pairs = []
+    seen = set()
+    for bucket in by_key.values():
+        for i in range(len(bucket)):
+            for j in range(i + 1, len(bucket)):
+                a, b = bucket[i], bucket[j]
+                if a["club_external_id"] == b["club_external_id"]:
+                    continue
+                sim = 1.0 if _norm_name(a["name"]) == _norm_name(b["name"]) else _name_similarity(a["name"], b["name"])
+                if sim < min_similarity:
+                    continue
+                pair_key = tuple(sorted([a["external_id"], b["external_id"]]))
+                if pair_key in seen or pair_key in dismissed:
+                    continue
+                seen.add(pair_key)
+
+                def _as_side(p):
+                    club = destination_clubs.get(p["club_external_id"])
+                    return {
+                        "player_id": p["external_id"],
+                        "name": p["name"],
+                        "club_name": club["name"] if club else p["club_external_id"],
+                        "age": p["age"],
+                        "nationality": p["nationality"],
+                        "position": p["position"],
+                        "overall": p["overall"],
+                    }
+
+                pairs.append({
+                    "similarity": round(sim, 3),
+                    "a": _as_side(a),
+                    "b": _as_side(b),
+                })
+    pairs.sort(key=lambda pr: -pr["similarity"])
+    return pairs
+
+
+def dismiss_duplicate(player_id_a: str, player_id_b: str) -> None:
+    _save_dismissed_pair(player_id_a, player_id_b)
+
+
+def delete_player_from_baseline(player_id: str) -> dict:
+    """Exclui definitivamente um jogador da base (players.csv), com backup
+    antes. So chamado quando o usuario confirma em 'Jogadores duplicados'."""
+    backups = []
+    players_backup = _backup_csv(svc.PLAYERS_CSV_PATH)
+    if players_backup:
+        backups.append(players_backup)
+
+    with svc.PLAYERS_CSV_PATH.open(encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        fieldnames = reader.fieldnames
+        all_rows = [r for r in reader if r.get("player_id") != player_id]
+
+    with svc.PLAYERS_CSV_PATH.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, quoting=csv.QUOTE_ALL)
+        writer.writeheader()
+        writer.writerows(all_rows)
+
+    svc._load_players.cache_clear()
+    svc._players_by_club.cache_clear()
+    return {"backups": backups, "deleted_player_id": player_id}

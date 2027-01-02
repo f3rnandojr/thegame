@@ -32,6 +32,11 @@ export default function IncludePlayersPanel() {
   const [applying, setApplying] = useState(false)
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
+  const [searchRow, setSearchRow] = useState(null)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchResults, setSearchResults] = useState([])
+  const [searching, setSearching] = useState(false)
+  const [extraCandidates, setExtraCandidates] = useState({})
 
   async function loadCountries() {
     try {
@@ -85,6 +90,7 @@ export default function IncludePlayersPanel() {
   function buildRowsPayload(rows, actionsMap, chosenMap) {
     return rows.map(row => ({
       ...row,
+      candidates: extraCandidates[row.row_index] || row.candidates,
       action: actionsMap[row.row_index] || row.default_action,
       chosen_player_id: chosenMap[row.row_index] || null,
     }))
@@ -110,6 +116,45 @@ export default function IncludePlayersPanel() {
     const next = { ...chosenCandidate, [rowIndex]: playerId }
     setChosenCandidate(next)
     refreshWarnings(review.rows, actions, next)
+  }
+
+  function openSearch(rowIndex) {
+    setSearchRow(rowIndex)
+    setSearchQuery('')
+    setSearchResults([])
+  }
+
+  async function runSearch() {
+    if (!searchQuery.trim()) return
+    setSearching(true)
+    try {
+      const r = await playerImportAPI.search(searchQuery.trim())
+      setSearchResults(r.data.results || [])
+    } catch {
+      setSearchResults([])
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  function pickManualCandidate(candidate) {
+    const rowIndex = searchRow
+    setExtraCandidates(prev => {
+      const existing = review.rows.find(r => r.row_index === rowIndex)?.candidates || []
+      const already = (prev[rowIndex] || existing).some(c => c.player_id === candidate.player_id)
+      const base = prev[rowIndex] || existing
+      return { ...prev, [rowIndex]: already ? base : [...base, { ...candidate, exact_match: false, match_score: 0 }] }
+    })
+    const nextActions = { ...actions, [rowIndex]: 'mover' }
+    const nextChosen = { ...chosenCandidate, [rowIndex]: candidate.player_id }
+    setActions(nextActions)
+    setChosenCandidate(nextChosen)
+    setSearchRow(null)
+    refreshWarnings(review.rows, nextActions, nextChosen)
+  }
+
+  function candidatesFor(row) {
+    return extraCandidates[row.row_index] || row.candidates
   }
 
   async function handleApply() {
@@ -189,34 +234,41 @@ export default function IncludePlayersPanel() {
                 </tr>
               </thead>
               <tbody>
-                {review.rows.map((row, idx) => (
+                {review.rows.map((row, idx) => {
+                  const candidates = candidatesFor(row)
+                  return (
                   <tr key={row.row_index} style={{ background: idx % 2 === 0 ? '#101014' : '#0b0b0f', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
                     <td style={{ padding: '7px 10px' }}>
-                      {row.name} <span style={{ color: 'var(--text-muted)' }}>({row.position}, {row.age}a)</span>
+                      {row.name} <span style={{ color: 'var(--text-muted)' }}>({row.position}, {row.age}a, {row.nationality})</span>
                     </td>
                     <td style={{ padding: '7px 10px', color: 'var(--text-muted)' }}>
-                      {row.candidates.length > 1 ? (
-                        <select value={chosenCandidate[row.row_index] || ''} onChange={e => setCandidate(row.row_index, e.target.value)} style={{ ...selectStyle, height: 28, fontSize: 11 }}>
-                          {row.candidates.map(c => (
-                            <option key={c.player_id} value={c.player_id}>{c.current_club_name} (ov. {c.overall})</option>
+                      {candidates.length > 0 ? (
+                        <select value={chosenCandidate[row.row_index] || ''} onChange={e => setCandidate(row.row_index, e.target.value)} style={{ ...selectStyle, height: 28, fontSize: 11, marginBottom: 4 }}>
+                          {candidates.map(c => (
+                            <option key={c.player_id} value={c.player_id}>
+                              {c.current_club_name} — {c.age}a, {c.position}, ov. {c.overall}{c.nationality ? `, ${c.nationality}` : ''}{!c.exact_match ? ' (diferença)' : ''}
+                            </option>
                           ))}
                         </select>
-                      ) : row.candidates.length === 1 ? (
-                        `${row.candidates[0].current_club_name} (ov. ${row.candidates[0].overall})`
                       ) : (
-                        'não encontrado na base'
+                        <div style={{ marginBottom: 4 }}>não encontrado na base</div>
                       )}
+                      <button onClick={() => openSearch(row.row_index)} style={{
+                        ...btnBase, fontSize: 9, padding: '3px 8px', background: 'rgba(255,255,255,0.04)',
+                        color: 'var(--text-muted)', border: '1px solid rgba(255,255,255,0.1)',
+                      }}>Buscar na base</button>
                     </td>
                     <td style={{ padding: '7px 10px' }}>{row.computed_overall}</td>
                     <td style={{ padding: '7px 10px' }}>
                       <select value={actions[row.row_index]} onChange={e => setAction(row.row_index, e.target.value)} style={{ ...selectStyle, height: 28, fontSize: 11 }}>
-                        {row.candidates.length > 0 && <option value="mover">Mover</option>}
-                        {row.candidates.length === 0 && <option value="criar">Criar</option>}
+                        {candidates.length > 0 && <option value="mover">Mover</option>}
+                        <option value="criar">Criar</option>
                         <option value="ignorar">Ignorar</option>
                       </select>
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -229,6 +281,52 @@ export default function IncludePlayersPanel() {
             >
               {applying ? 'Aplicando...' : 'Confirmar importação'}
             </button>
+          </div>
+        </div>
+      )}
+
+      {searchRow !== null && (
+        <div style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50,
+        }} onClick={() => setSearchRow(null)}>
+          <div onClick={e => e.stopPropagation()} style={{
+            width: 480, maxWidth: '90%', maxHeight: '80vh', overflowY: 'auto',
+            background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.12)',
+            borderRadius: 10, padding: 16,
+          }}>
+            <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 10 }}>Buscar jogador na base</div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+              <input
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && runSearch()}
+                placeholder="Nome do jogador..."
+                style={{ ...selectStyle, flex: 1, cursor: 'text' }}
+              />
+              <button onClick={runSearch} disabled={searching} style={{ ...btnBase, padding: '0 14px', fontSize: 11, background: '#1e3a8a', color: '#fff' }}>
+                {searching ? '...' : 'Buscar'}
+              </button>
+            </div>
+            {searchResults.map(r => (
+              <div key={r.player_id} style={{
+                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.05)', fontSize: 12,
+              }}>
+                <div>
+                  <div style={{ fontWeight: 600 }}>{r.name}</div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>
+                    {r.current_club_name} — {r.age}a, {r.position}, ov. {r.overall}, {r.nationality}
+                  </div>
+                </div>
+                <button onClick={() => pickManualCandidate(r)} style={{ ...btnBase, fontSize: 10, padding: '6px 10px', background: 'rgba(59,130,246,0.12)', color: '#3b82f6' }}>
+                  Usar este
+                </button>
+              </div>
+            ))}
+            {searchResults.length === 0 && !searching && (
+              <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>Digite um nome e clique em Buscar.</div>
+            )}
           </div>
         </div>
       )}

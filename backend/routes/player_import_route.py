@@ -1,10 +1,15 @@
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Query
 from pydantic import BaseModel
 
 from services import club_import_service as svc
 from services import player_import_service as pisvc
 
 router = APIRouter(prefix="/player-import", tags=["player-import"])
+
+
+@router.get("/search")
+async def search_players(q: str = Query(..., min_length=2)):
+    return {"results": pisvc.search_players_by_name(q)}
 
 
 @router.post("/preview")
@@ -56,3 +61,30 @@ async def apply(req: ApplyRequest):
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     return result
+
+
+# ── Jogadores duplicados ──────────────────────────────────────────────────
+
+@router.get("/duplicates")
+async def duplicates():
+    return {"pairs": pisvc.list_possible_duplicates()}
+
+
+class DismissDuplicateRequest(BaseModel):
+    player_id_a: str
+    player_id_b: str
+
+
+@router.post("/duplicates/dismiss")
+async def dismiss_duplicate(req: DismissDuplicateRequest):
+    pisvc.dismiss_duplicate(req.player_id_a, req.player_id_b)
+    return {"ok": True}
+
+
+class DeleteDuplicateRequest(BaseModel):
+    player_id: str
+
+
+@router.post("/duplicates/delete")
+async def delete_duplicate(req: DeleteDuplicateRequest):
+    return pisvc.delete_player_from_baseline(req.player_id)

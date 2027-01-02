@@ -25,6 +25,7 @@ export const clubImportAPI = {
   countries: () => api.get('/club-import/countries'),
   clubs: (country, worldId) => api.get('/club-import/clubs', { params: { country, world_id: worldId || 'legacy' } }),
   importClubs: (worldId, externalIds) => api.post('/club-import/clubs', { world_id: worldId || 'legacy', external_ids: externalIds }),
+  refreshSquad: (teamId, worldId) => api.post(`/club-import/teams/${teamId}/refresh-squad`, {}, { params: { world_id: worldId || 'legacy' } }),
 }
 
 export const playerImportAPI = {
@@ -36,6 +37,10 @@ export const playerImportAPI = {
   },
   warnings: (destinationExternalId, rows) => api.post('/player-import/warnings', { destination_external_id: destinationExternalId, rows }),
   apply: (destinationExternalId, rows) => api.post('/player-import/apply', { destination_external_id: destinationExternalId, rows }),
+  search: (q) => api.get('/player-import/search', { params: { q } }),
+  duplicates: () => api.get('/player-import/duplicates'),
+  dismissDuplicate: (playerIdA, playerIdB) => api.post('/player-import/duplicates/dismiss', { player_id_a: playerIdA, player_id_b: playerIdB }),
+  deleteDuplicate: (playerId) => api.post('/player-import/duplicates/delete', { player_id: playerId }),
 }
 
 export const coachAPI = {

@@ -162,6 +162,8 @@ export default function EditTeamPage({ navigate, teamId, worldId = 'legacy' }) {
   const [editSaving, setEditSaving]         = useState(false)
   const [templateLoading, setTemplateLoading] = useState(false)
 
+  const [refreshingSquad, setRefreshingSquad] = useState(false)
+
   // Add player form
   const [showAdd, setShowAdd]   = useState(false)
   const [addForm, setAddForm]   = useState({ name: '', age: 22, nationality: '', nationality_code: '', position: 'ST', tactical_role: 'target_man', aerial_threat: 'normal', injury_proneness: 5, salary: defaultSerieBSalary('ST'), attributes: defaultAttrs('ST') })
@@ -377,6 +379,19 @@ export default function EditTeamPage({ navigate, teamId, worldId = 'legacy' }) {
       setMsg('Jogador adicionado ao banco!')
     } catch { setMsg('Erro ao adicionar jogador.') }
     finally { setSaving(false) }
+  }
+
+  async function handleRefreshSquad() {
+    setRefreshingSquad(true)
+    try {
+      const r = await api.post(`/club-import/teams/${teamId}/refresh-squad`, {}, { params: { world_id: worldId } })
+      await fetchAll()
+      setMsg(r.data.added_count > 0 ? `Elenco atualizado: ${r.data.added_count} jogador(es) adicionado(s).` : 'Elenco já estava em dia, nada novo na base.')
+    } catch (err) {
+      setMsg(err.response?.data?.detail || 'Erro ao atualizar elenco a partir da base.')
+    } finally {
+      setRefreshingSquad(false)
+    }
   }
 
   // ── Styles ────────────────────────────────────────────────────────────────
@@ -664,6 +679,16 @@ export default function EditTeamPage({ navigate, teamId, worldId = 'legacy' }) {
         {/* ── ELENCO TAB ── */}
         {tab === 'elenco' && (
           <div style={{ maxWidth: 680, margin: '0 auto' }}>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 14 }}>
+              <button onClick={handleRefreshSquad} disabled={refreshingSquad} style={{
+                ...btnBase, padding: '8px 14px', fontSize: 11, borderRadius: 6,
+                background: 'rgba(59,130,246,0.1)', border: '1px solid rgba(59,130,246,0.3)',
+                color: '#3b82f6', cursor: refreshingSquad ? 'not-allowed' : 'pointer',
+              }}>
+                {refreshingSquad ? 'Atualizando...' : 'Atualizar elenco da base'}
+              </button>
+            </div>
 
             {/* Starters */}
             <div style={{ marginBottom: 24 }}>
