@@ -242,6 +242,46 @@ def search_players_by_name(query: str, limit: int = 30) -> list[dict]:
     return results
 
 
+async def build_review_custom_team(csv_rows: list[dict], team_id: str) -> dict:
+    from models.team import Team
+    from models.player import Player
+
+    team = await Team.get(team_id)
+    if not team or team.external_id:
+        raise ValueError("Time criado nao encontrado.")
+
+    baseline_players = svc._load_players()
+    destination_clubs = {c["external_id"]: c for c in svc._load_clubs()}
+    existing_players = await Player.find(Player.world_id == team.world_id, Player.team_id == team_id).to_list()
+
+    review_rows = []
+    for i, row in enumerate(csv_rows):
+        candidates = build_candidates(row, baseline_players, destination_clubs)
+        attrs = _fill_missing_attrs(row["position"], row["attributes"])
+        computed_overall = calc_overall(row["position"], attrs)
+        estimated_value = row["market_value_csv"] or calc_market_value(computed_overall, row["age"])
+        monthly_wage = round(row["weekly_wage"] * 52 / 12) if row["weekly_wage"] else None
+        review_rows.append({
+            "row_index": i,
+            "name": row["name"],
+            "age": row["age"],
+            "nationality": row["nationality"],
+            "position": row["position"],
+            "computed_overall": computed_overall,
+            "estimated_market_value": estimated_value,
+            "estimated_monthly_wage": monthly_wage,
+            "attributes": attrs,
+            "candidates": candidates,
+            "default_action": "criar",
+        })
+
+    return {
+        "destination": {"external_id": None, "name": team.name},
+        "destination_current_squad_size": len(existing_players),
+        "rows": review_rows,
+    }
+
+
 def build_review(csv_rows: list[dict], destination_external_id: str) -> dict:
     baseline_players = svc._load_players()
     destination_clubs = {c["external_id"]: c for c in svc._load_clubs()}
@@ -567,6 +607,100 @@ def list_possible_duplicates(min_similarity: float = 0.88) -> list[dict]:
 
 def dismiss_duplicate(player_id_a: str, player_id_b: str) -> None:
     _save_dismissed_pair(player_id_a, player_id_b)
+
+
+_PLAYER_ATTR_FIELDS = {
+    "pace", "passing", "dribbling", "shooting", "defending", "tackling",
+    "aerial", "physical", "stamina", "composure", "positioning",
+    "reflexes", "handling", "distribution",
+}
+
+
+async def list_custom_teams() -> list[dict]:
+    """Times criados na mao (Criar Time), sem vinculo com a base de clubes
+    nem com nenhum save - excecao pra aparecerem como destino em Incluir
+    Jogadores, ja que nao tem external_id na base pra serem achados la."""
+    from models.team import Team
+    teams = await Team.find(Team.external_id == None).to_list()  # noqa: E711
+    return [{"team_id": str(t.id), "name": t.name, "country": t.country} for t in teams]
+
+
+async def apply_to_custom_team(decisions: list[dict], team_id: str) -> dict:
+    """Mesma tela de conferencia do Incluir Jogadores, mas gravando direto
+    no time criado na mao (Mongo), ja que ele nao existe na base CSV."""
+    from models.team import Team
+    from models.player import Player, PlayerAttributes
+
+    team = await Team.get(team_id)
+    if not team or team.external_id:
+        raise ValueError("Time criado nao encontrado.")
+
+    existing_players = await Player.find(Player.world_id == team.world_id, Player.team_id == team_id).to_list()
+    baseline_by_id = {p["external_id"]: p for p in svc._load_players()}
+
+    created, ignored = [], []
+    for d in decisions:
+        if d.get("action") == "ignorar":
+            ignored.append(d["name"])
+            continue
+
+        # Se o usuario achou o jogador na base (candidato da lista ou "Buscar
+        # na base"), usa os dados reais dele (overall/atributos/valor), nao
+        # os recalculados a partir do CSV enviado - o CSV pode vir incompleto.
+        found = baseline_by_id.get(d.get("chosen_player_id"))
+        if found:
+            name, age, nationality, position = found["name"], found["age"], found["nationality"], found["position"]
+            overall, potential, market_value = found["overall"], found["potential"], found["market_value"]
+            attrs_raw = {k: v for k, v in found["attributes"].items() if k in _PLAYER_ATTR_FIELDS}
+        else:
+            name, age, nationality, position = d["name"], d["age"], d["nationality"], d["position"]
+            overall, potential, market_value = d["computed_overall"], d["computed_overall"], d["estimated_market_value"]
+            attrs_raw = {k: v for k, v in d["attributes"].items() if k in _PLAYER_ATTR_FIELDS}
+
+        player = Player(
+            world_id=team.world_id, name=name, age=age, nationality=nationality,
+            position=position, team_id=team_id, overall=overall,
+            potential=potential, market_value=market_value,
+            salary=d.get("estimated_monthly_wage") or 15000, attributes=PlayerAttributes(**attrs_raw),
+        )
+        await player.insert()
+        existing_players.append(player)
+        created.append(name)
+
+    squad_for_lineup = [{"position": str(p.position.value if hasattr(p.position, "value") else p.position), "overall": p.overall} for p in existing_players]
+    starter_idx, _bench_idx = svc.assign_lineup_by_formation(squad_for_lineup)
+    starter_set = set(starter_idx)
+    team.starter_ids = [str(existing_players[i].id) for i in starter_set]
+    team.bench_ids = [str(p.id) for i, p in enumerate(existing_players) if i not in starter_set]
+    await team.replace()
+
+    return {"created": created, "ignored": ignored, "squad_size": len(existing_players)}
+
+
+async def compute_warnings_custom_team(decisions: list[dict], team_id: str) -> list[str]:
+    from models.team import Team
+    from models.player import Player
+
+    team = await Team.get(team_id)
+    if not team:
+        return []
+    existing_players = await Player.find(Player.world_id == team.world_id, Player.team_id == team_id).to_list()
+    has_gk = any(str(p.position.value if hasattr(p.position, "value") else p.position) == "GK" for p in existing_players)
+    incoming = 0
+    for d in decisions:
+        if d.get("action") == "ignorar":
+            continue
+        incoming += 1
+        if d["position"] == "GK":
+            has_gk = True
+
+    warnings = []
+    final_size = len(existing_players) + incoming
+    if not has_gk:
+        warnings.append(f"{team.name} ficaria sem nenhum goleiro.")
+    if not (MIN_SQUAD_SIZE <= final_size <= MAX_SQUAD_SIZE):
+        warnings.append(f"{team.name} ficaria com {final_size} jogadores (fora de {MIN_SQUAD_SIZE}-{MAX_SQUAD_SIZE}).")
+    return warnings
 
 
 def delete_player_from_baseline(player_id: str) -> dict:

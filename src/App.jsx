@@ -72,7 +72,7 @@ export default function App() {
   if (page === 'save')        return <SavePage        navigate={navigate} saveId={navParams.saveId} />
   if (page === 'finance')     return <FinancePage     navigate={navigate} />
   if (page === 'manage')      return <ManagePage      navigate={navigate} />
-  if (page === 'create-team') return <CreateTeamPage  navigate={navigate} />
+  if (page === 'create-team') return <CreateTeamPage  navigate={navigate} worldId={navParams.worldId} />
   if (page === 'edit-team')   return <EditTeamPage    navigate={navigate} teamId={navParams.teamId} worldId={navParams.worldId} />
   if (page === 'lab')         return <LabPage          navigate={navigate} />
   if (page === 'new-game')    return <NewGamePage      navigate={navigate} />

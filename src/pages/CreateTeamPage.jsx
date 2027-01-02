@@ -100,7 +100,7 @@ function overallColor(v) {
 
 // ── Component ──────────────────────────────────────────────────────────────────
 
-export default function CreateTeamPage({ navigate }) {
+export default function CreateTeamPage({ navigate, worldId }) {
   const [step, setStep]           = useState(1)
   const [teamData, setTeamData]   = useState({ name: '', country: 'Brasil', division: 1 })
   const [nationalities, setNationalities] = useState([])
@@ -245,6 +245,7 @@ export default function CreateTeamPage({ navigate }) {
         ...bench.map(({ _id, ...p })    => ({ ...p, is_starter: false })),
       ]
       const r = await teamsAPI.createFull({
+        world_id: worldId || 'legacy',
         team_data:  teamData,
         coach_data: coachData,
         players_data: playersData,

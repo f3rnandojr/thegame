@@ -29,14 +29,24 @@ export const clubImportAPI = {
 }
 
 export const playerImportAPI = {
-  preview: (destinationExternalId, file) => {
+  preview: (destination, file) => {
     const form = new FormData()
-    form.append('destination_external_id', destinationExternalId)
+    if (destination.teamId) form.append('destination_team_id', destination.teamId)
+    else form.append('destination_external_id', destination.externalId)
     form.append('file', file)
     return api.post('/player-import/preview', form, { headers: { 'Content-Type': 'multipart/form-data' } })
   },
-  warnings: (destinationExternalId, rows) => api.post('/player-import/warnings', { destination_external_id: destinationExternalId, rows }),
-  apply: (destinationExternalId, rows) => api.post('/player-import/apply', { destination_external_id: destinationExternalId, rows }),
+  warnings: (destination, rows) => api.post('/player-import/warnings', {
+    destination_external_id: destination.teamId ? null : destination.externalId,
+    destination_team_id: destination.teamId || null,
+    rows,
+  }),
+  apply: (destination, rows) => api.post('/player-import/apply', {
+    destination_external_id: destination.teamId ? null : destination.externalId,
+    destination_team_id: destination.teamId || null,
+    rows,
+  }),
+  customTeams: () => api.get('/player-import/custom-teams'),
   search: (q) => api.get('/player-import/search', { params: { q } }),
   duplicates: () => api.get('/player-import/duplicates'),
   dismissDuplicate: (playerIdA, playerIdB) => api.post('/player-import/duplicates/dismiss', { player_id_a: playerIdA, player_id_b: playerIdB }),

@@ -194,7 +194,7 @@ export default function ManagePage({ navigate }) {
           Gerenciamento
         </div>
 
-        <button onClick={() => navigate('create-team')} style={{
+        <button onClick={async () => { const wid = await resolveWorldId(); navigate('create-team', { worldId: wid }) }} style={{
           ...btnBase, width: 300, padding: '18px 0', fontSize: 14,
           background: '#1e3a8a', color: '#ffffff', borderRadius: 8,
           boxShadow: '0 4px 20px rgba(59,130,246,0.2)',

@@ -19,10 +19,13 @@ function formatCurrency(value) {
 }
 
 export default function IncludePlayersPanel() {
+  const [destMode, setDestMode] = useState('base')
   const [countries, setCountries] = useState([])
   const [selectedCountry, setSelectedCountry] = useState('')
   const [clubs, setClubs] = useState([])
   const [selectedClubId, setSelectedClubId] = useState('')
+  const [customTeams, setCustomTeams] = useState([])
+  const [selectedCustomTeamId, setSelectedCustomTeamId] = useState('')
   const [file, setFile] = useState(null)
   const [loading, setLoading] = useState(false)
   const [review, setReview] = useState(null)
@@ -60,16 +63,33 @@ export default function IncludePlayersPanel() {
     }
   }
 
-  useEffect(() => { loadCountries() }, [])
+  async function loadCustomTeams() {
+    try {
+      const r = await playerImportAPI.customTeams()
+      setCustomTeams(r.data.teams || [])
+    } catch {
+      setError('Erro ao carregar times criados.')
+    }
+  }
+
+  useEffect(() => { loadCountries(); loadCustomTeams() }, [])
+
+  function currentDestination() {
+    return destMode === 'custom' ? { teamId: selectedCustomTeamId } : { externalId: selectedClubId }
+  }
+
+  function hasDestination() {
+    return destMode === 'custom' ? !!selectedCustomTeamId : !!selectedClubId
+  }
 
   async function handlePreview() {
-    if (!selectedClubId || !file) return
+    if (!hasDestination() || !file) return
     setLoading(true)
     setError('')
     setReview(null)
     setResult(null)
     try {
-      const r = await playerImportAPI.preview(selectedClubId, file)
+      const r = await playerImportAPI.preview(currentDestination(), file)
       setReview(r.data)
       const initialActions = {}
       const initialChosen = {}
@@ -99,7 +119,7 @@ export default function IncludePlayersPanel() {
   async function refreshWarnings(rows, actionsMap, chosenMap) {
     try {
       const payload = buildRowsPayload(rows, actionsMap, chosenMap)
-      const r = await playerImportAPI.warnings(selectedClubId, payload)
+      const r = await playerImportAPI.warnings(currentDestination(), payload)
       setWarnings(r.data.warnings || [])
     } catch {
       setWarnings([])
@@ -163,7 +183,7 @@ export default function IncludePlayersPanel() {
     setError('')
     try {
       const payload = buildRowsPayload(review.rows, actions, chosenCandidate)
-      const r = await playerImportAPI.apply(selectedClubId, payload)
+      const r = await playerImportAPI.apply(currentDestination(), payload)
       setResult(r.data)
       setReview(null)
     } catch (err) {
@@ -179,23 +199,43 @@ export default function IncludePlayersPanel() {
         Incluir jogadores (CSV) — altera a base usada por saves novos; saves existentes nao mudam
       </div>
 
-      <div style={{ display: 'flex', gap: 10 }}>
-        <select value={selectedCountry} onChange={e => loadClubs(e.target.value)} style={{ ...selectStyle, flex: 1 }}>
-          <option value="">País...</option>
-          {countries.map(c => <option key={c.country} value={c.country}>{c.country} ({c.club_count})</option>)}
-        </select>
-        <select value={selectedClubId} onChange={e => setSelectedClubId(e.target.value)} disabled={!clubs.length} style={{ ...selectStyle, flex: 1 }}>
-          <option value="">Clube de destino...</option>
-          {clubs.map(c => <option key={c.external_id} value={c.external_id}>{c.name}</option>)}
-        </select>
+      <div style={{ display: 'flex', gap: 14, fontSize: 11, color: 'var(--text-secondary)' }}>
+        <label style={{ display: 'flex', gap: 5, alignItems: 'center', cursor: 'pointer' }}>
+          <input type="radio" checked={destMode === 'base'} onChange={() => setDestMode('base')} />
+          Clube da base
+        </label>
+        <label style={{ display: 'flex', gap: 5, alignItems: 'center', cursor: 'pointer' }}>
+          <input type="radio" checked={destMode === 'custom'} onChange={() => setDestMode('custom')} />
+          Time criado na mão
+        </label>
       </div>
+
+      {destMode === 'base' ? (
+        <div style={{ display: 'flex', gap: 10 }}>
+          <select value={selectedCountry} onChange={e => loadClubs(e.target.value)} style={{ ...selectStyle, flex: 1 }}>
+            <option value="">País...</option>
+            {countries.map(c => <option key={c.country} value={c.country}>{c.country} ({c.club_count})</option>)}
+          </select>
+          <select value={selectedClubId} onChange={e => setSelectedClubId(e.target.value)} disabled={!clubs.length} style={{ ...selectStyle, flex: 1 }}>
+            <option value="">Clube de destino...</option>
+            {clubs.map(c => <option key={c.external_id} value={c.external_id}>{c.name}</option>)}
+          </select>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', gap: 10 }}>
+          <select value={selectedCustomTeamId} onChange={e => setSelectedCustomTeamId(e.target.value)} disabled={!customTeams.length} style={{ ...selectStyle, flex: 1 }}>
+            <option value="">{customTeams.length ? 'Time de destino...' : 'Nenhum time criado na mão encontrado'}</option>
+            {customTeams.map(t => <option key={t.team_id} value={t.team_id}>{t.name}</option>)}
+          </select>
+        </div>
+      )}
 
       <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
         <input type="file" accept=".csv" onChange={e => setFile(e.target.files?.[0] || null)} style={{ color: 'var(--text-secondary)', fontSize: 12 }} />
         <button
           onClick={handlePreview}
-          disabled={!selectedClubId || !file || loading}
-          style={{ ...btnBase, padding: '9px 16px', fontSize: 12, background: (!selectedClubId || !file) ? 'rgba(255,255,255,0.06)' : '#1e3a8a', color: '#fff' }}
+          disabled={!hasDestination() || !file || loading}
+          style={{ ...btnBase, padding: '9px 16px', fontSize: 12, background: (!hasDestination() || !file) ? 'rgba(255,255,255,0.06)' : '#1e3a8a', color: '#fff' }}
         >
           {loading ? 'Lendo...' : 'Conferir CSV'}
         </button>
@@ -236,6 +276,7 @@ export default function IncludePlayersPanel() {
               <tbody>
                 {review.rows.map((row, idx) => {
                   const candidates = candidatesFor(row)
+                  const chosen = candidates.find(c => c.player_id === chosenCandidate[row.row_index])
                   return (
                   <tr key={row.row_index} style={{ background: idx % 2 === 0 ? '#101014' : '#0b0b0f', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
                     <td style={{ padding: '7px 10px' }}>
@@ -258,10 +299,14 @@ export default function IncludePlayersPanel() {
                         color: 'var(--text-muted)', border: '1px solid rgba(255,255,255,0.1)',
                       }}>Buscar na base</button>
                     </td>
-                    <td style={{ padding: '7px 10px' }}>{row.computed_overall}</td>
+                    <td style={{ padding: '7px 10px' }}>
+                      {chosen ? (
+                        <span title="Overall real do jogador encontrado na base">{chosen.overall} <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>(base)</span></span>
+                      ) : row.computed_overall}
+                    </td>
                     <td style={{ padding: '7px 10px' }}>
                       <select value={actions[row.row_index]} onChange={e => setAction(row.row_index, e.target.value)} style={{ ...selectStyle, height: 28, fontSize: 11 }}>
-                        {candidates.length > 0 && <option value="mover">Mover</option>}
+                        {destMode === 'base' && candidates.length > 0 && <option value="mover">Mover</option>}
                         <option value="criar">Criar</option>
                         <option value="ignorar">Ignorar</option>
                       </select>
