@@ -133,6 +133,8 @@ class Player(WorldDocument):
     loan_listed_manual: bool = False
     joined_team_at:    Optional[datetime] = None
     listed_for_transfer: bool = False
+    transfer_listed_manual: bool = False
+    low_moral_streak: int = 0
     market_status: Optional[str] = None
 
     class Settings:

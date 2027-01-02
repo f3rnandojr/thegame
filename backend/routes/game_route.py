@@ -299,7 +299,7 @@ async def reset_season_sponsorships():
 
 
 def _game_current_date(state: GameState) -> datetime:
-    season_start_date = datetime(state.current_season, 4, 1)
+    season_start_date = state.season_anchor()
     preseason_start_date = season_start_date - timedelta(days=max(0, state.preseason_days - 1))
     return preseason_start_date + timedelta(days=max(0, state.current_day - 1))
 
@@ -430,7 +430,7 @@ def _find_pending_user_match(leagues: list[League], user_team_id: str | None, cu
 
 
 def _state_payload(state: GameState, due_proposals=None, next_calendar_date: datetime | None = None, blocked_match: dict | None = None) -> dict:
-    season_start_date = datetime(state.current_season, 4, 1)
+    season_start_date = state.season_anchor()
     current_date = _game_current_date(state)
     next_match_day = None
 
@@ -746,7 +746,7 @@ async def advance_day(user_id: str = "default", world_id: str = "legacy"):
 
     for _ in range(MAX_ADVANCE_DAYS):
         state.current_day += 1
-        if state.current_phase == "preseason" and _game_current_date(state) >= datetime(state.current_season, 4, 1):
+        if state.current_phase == "preseason" and _game_current_date(state) >= state.season_anchor():
             state.current_phase = "season"
             await TransferService.seed_initial_loan_list(world_id, user_team_id)
         current_date = _game_current_date(state)
@@ -762,12 +762,23 @@ async def advance_day(user_id: str = "default", world_id: str = "legacy"):
         if month_key != state.last_loan_reeval_month:
             state.last_loan_reeval_month = month_key
             await TransferService.reevaluate_loan_listings(world_id)
+        # Reavaliacao mensal da lista de venda (listed_for_transfer) dos
+        # clubes CPU - nunca mexe no time do usuario.
+        if month_key != state.last_transfer_list_reeval_month:
+            state.last_transfer_list_reeval_month = month_key
+            await TransferService.reevaluate_transfer_listings(world_id, user_team_id)
         # Evolucao mensal (clubes CPU, emprestados, base promovida) + declinio
         # de veterano em todos os clubes - so na virada do mes, nunca por dia.
         if month_key != state.last_growth_month:
             state.last_growth_month = month_key
             from engine.monthly_growth_engine import process_monthly_growth_cpu_clubs
             await process_monthly_growth_cpu_clubs(world_id)
+        # Orcamento de transferencia dos clubes europeus - recalculado 1x por
+        # janela (item 4), nunca por dia comum.
+        window_id = TransferService._transfer_window_id(current_date, is_europe=True)
+        if window_id and window_id != state.last_transfer_window_reset:
+            state.last_transfer_window_reset = window_id
+            await TransferService.refresh_transfer_window_budgets(world_id, current_date)
         # Folha semanal dos clubes europeus (jogadores+tecnico+staff+base),
         # toda segunda-feira; sul-americanos continuam so no fechamento mensal.
         if current_date.weekday() == 0:
@@ -849,7 +860,7 @@ async def get_game_state(user_id: str = "default", world_id: str = "legacy"):
     leagues = await League.find(League.season == season, League.world_id == world_id).to_list()
     next_calendar_date = resolve_next_calendar_date(state, leagues)
 
-    if state.current_phase == "preseason" and _game_current_date(state) >= datetime(state.current_season, 4, 1):
+    if state.current_phase == "preseason" and _game_current_date(state) >= state.season_anchor():
         state.current_phase = "season"
         state.updated_at = datetime.utcnow()
         await state.replace()

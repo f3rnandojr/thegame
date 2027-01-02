@@ -3,6 +3,7 @@ import { teamsAPI, transferAPI } from '../services/api'
 import FlagBadge from './FlagBadge'
 import { isWeeklyWageCountry, displayWage, wageToMonthly } from '../utils/wages'
 import { moraleLevel } from '../utils/morale'
+import ScoutTab from './ScoutTab'
 
 const POSITIONS = [
   { value: '', label: 'Todas as posições' },
@@ -23,6 +24,7 @@ const STATUS_OPTIONS = [
   { value: 'contratado', label: 'Contratados' },
   { value: 'emprestado', label: 'Emprestados' },
   { value: 'disponivel_emprestimo', label: 'Disponíveis para empréstimo' },
+  { value: 'a_venda', label: 'À venda' },
   { value: 'livre', label: 'Jogadores Livres' },
 ]
 
@@ -556,6 +558,7 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
       <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
         {[
           ['market', 'Mercado'],
+          ['scout', 'Olheiro'],
           ['history', 'Realizadas'],
         ].map(([mode, label]) => (
           <button
@@ -725,6 +728,9 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
                             {p.listed_for_loan && (
                               <span title="Disponivel para emprestimo" style={{ fontSize: 9, color: '#ffd740', border: '1px solid rgba(255,215,64,0.35)', borderRadius: 999, padding: '1px 5px', flexShrink: 0 }}>EMP</span>
                             )}
+                            {p.listed_for_transfer && (
+                              <span title="À venda" style={{ fontSize: 9, color: '#ef9a9a', border: '1px solid rgba(239,154,154,0.35)', borderRadius: 999, padding: '1px 5px', flexShrink: 0 }}>À VENDA</span>
+                            )}
                           </div>
                           <span style={{ color: '#9aa0a6' }}>{p.position}</span>
                           <span style={{ color: '#9aa0a6' }}>{p.age ?? '-'}</span>
@@ -814,6 +820,10 @@ export default function TransferSearch({ userTeamId, leagueId, worldId }) {
         )
       })()}
         </>
+      )}
+
+      {viewMode === 'scout' && (
+        <ScoutTab userTeamId={normalizeId(userTeamId)} worldId={worldId} />
       )}
 
       {viewMode === 'history' && (

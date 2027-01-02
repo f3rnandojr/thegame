@@ -465,6 +465,16 @@ export default function SavePage({ navigate, saveId }) {
     }
   }
 
+  async function handleToggleListedForTransfer(player) {
+    try {
+      await transferAPI.setListedForTransfer(player._id, !player.listed_for_transfer, save?.world_id || save?.save_id)
+      await refreshRoster()
+    } catch (err) {
+      setMessage(err.response?.data?.detail || 'Nao foi possivel atualizar a disponibilidade para venda.')
+      setTimeout(() => setMessage(''), 3000)
+    }
+  }
+
   async function handleTrainingChange(playerId, regimen) {
     await engineAPI.updateTraining(playerId, regimen, save?.world_id || save?.save_id)
     setRoster(prev => {
@@ -1100,6 +1110,19 @@ export default function SavePage({ navigate, saveId }) {
                                 borderColor: p.listed_for_loan ? 'rgba(255,215,64,0.35)' : 'rgba(255,255,255,0.1)',
                               }}
                             >{p.listed_for_loan ? 'Disponível p/ Empréstimo ✓' : 'Disponibilizar p/ Empréstimo'}</button>
+                            <button
+                              onClick={e => { e.stopPropagation(); handleToggleListedForTransfer(p) }}
+                              disabled={!p.listed_for_transfer && p.listed_for_loan}
+                              title={p.listed_for_loan ? 'Retire do empréstimo pra poder listar pra venda' : 'Coloca o jogador à venda no mercado'}
+                              style={{
+                                ...btnBase, padding: '5px 14px', fontSize: 10,
+                                background: p.listed_for_transfer ? 'rgba(239,154,154,0.14)' : 'rgba(255,255,255,0.04)',
+                                color: p.listed_for_transfer ? '#ef9a9a' : 'var(--text-muted)',
+                                borderColor: p.listed_for_transfer ? 'rgba(239,154,154,0.35)' : 'rgba(255,255,255,0.1)',
+                                opacity: (!p.listed_for_transfer && p.listed_for_loan) ? 0.5 : 1,
+                                cursor: (!p.listed_for_transfer && p.listed_for_loan) ? 'not-allowed' : 'pointer',
+                              }}
+                            >{p.listed_for_transfer ? 'À Venda ✓ (Retirar)' : 'Colocar à Venda'}</button>
                           </>
                         }
                       </div>

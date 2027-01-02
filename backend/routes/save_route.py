@@ -280,6 +280,17 @@ async def select_save_team(save_id: str, req: SelectSaveTeamRequest):
     await _notify_season_sponsorship_summary(save.world_id, str(team.id), team.name, save.season)
     if is_first_pick:
         from services.transfer_service import TransferService
+        from services.europe_lab_service import EUROPE_COUNTRIES
+        from models.game_state import GameState
+        if (team.country or "") in EUROPE_COUNTRIES:
+            # Save novo de clube europeu: temporada comeca 1/ago (nao 1/abr) -
+            # so aqui, na primeira escolha de clube; saves ja existentes (sem
+            # essa troca) mantem o default 1/abr intocado.
+            state = await GameState.find_one(GameState.world_id == save.world_id)
+            if state and state.current_day <= 1:
+                state.season_start_month = 8
+                state.season_start_day = 1
+                await state.replace()
         await TransferService.seed_initial_loan_list(save.world_id, req.team_id)
     return serialize_save(save)
 

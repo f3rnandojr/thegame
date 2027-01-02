@@ -7,6 +7,8 @@ import random
 # o clube do usuario (qualquer lado) continuam sempre, independente disso.
 NOTIFY_CPU_TRANSFERS = os.getenv("NOTIFY_CPU_TRANSFERS", "false").lower() == "true"
 
+from beanie import BulkWriter
+
 from models.notification import Notification
 from models.player import Player, PlayerStatus
 from models.player_stats import PlayerStats
@@ -22,6 +24,17 @@ from services.contract_rules import (
     free_agent_offer_score, CONTRACT_LOAN_PRIORITY_MAX_AGE, CONTRACT_GOOD_RATING,
 )
 from services.europe_lab_service import EUROPE_COUNTRIES
+from config import (
+    TRANSFER_WINDOWS_EUROPE, TRANSFER_WINDOWS_DEFAULT,
+    TRANSFER_BUDGET_BY_PRESTIGE, TRANSFER_BUDGET_SALES_SHARE,
+    TRANSFER_LIST_MIN_GAMES_SINCE_ARRIVAL, TRANSFER_LIST_MORAL_VERY_LOW, TRANSFER_LIST_MORAL_LOW,
+    TRANSFER_LIST_AGE_MIN, TRANSFER_LIST_USAGE_MAX, TRANSFER_LIST_POSITION_TOP_N_EXEMPT,
+    TRANSFER_LIST_RATING_MIN, TRANSFER_LIST_RATING_MIN_GAMES, TRANSFER_LIST_CONTRACT_MONTHS,
+    TRANSFER_LIST_SQUAD_TOP_N_EXEMPT, TRANSFER_LIST_MAX_PER_CLUB,
+    TRANSFER_LIST_LOAN_AGE_LIMIT,
+    TRANSFER_LISTED_ASKING_RATIO, TRANSFER_LISTED_FIRST_OFFER_MIN, TRANSFER_LISTED_FIRST_OFFER_MAX,
+    TRANSFER_LISTED_MIN_ACCEPT_RATIO,
+)
 
 
 async def _season_end_date(world_id: str) -> datetime:
@@ -30,6 +43,10 @@ async def _season_end_date(world_id: str) -> datetime:
     retorno do emprestimo no rollover nunca disparar fora do ano corrente real."""
     state = await GameState.find_one(GameState.world_id == world_id)
     year = state.current_season if state else datetime.utcnow().year
+    if state and (state.season_start_month, state.season_start_day) != (4, 1):
+        # Ancora fora do padrao (save europeu, 1/ago) - fim de temporada vira
+        # a volta ao mesmo dia no ano seguinte, nao mais 31/dez fixo.
+        return state.season_anchor(year) + timedelta(days=365) - timedelta(days=1)
     return datetime(year, 12, 31)
 
 
@@ -40,7 +57,7 @@ async def _game_date(world_id: str) -> datetime:
     state = await GameState.find_one(GameState.world_id == world_id)
     if not state:
         return datetime.utcnow()
-    season_start_date = datetime(state.current_season, 4, 1)
+    season_start_date = state.season_anchor()
     preseason_start_date = season_start_date - timedelta(days=max(0, state.preseason_days - 1))
     return preseason_start_date + timedelta(days=max(0, state.current_day - 1))
 
@@ -49,8 +66,9 @@ async def _season_start_date(world_id: str) -> datetime:
     """Inicio da temporada (mesma formula de _game_date), usado como data de
     chegada default quando Player.joined_team_at nao foi registrado."""
     state = await GameState.find_one(GameState.world_id == world_id)
-    year = state.current_season if state else datetime.utcnow().year
-    return datetime(year, 4, 1)
+    if not state:
+        return datetime(datetime.utcnow().year, 4, 1)
+    return state.season_anchor()
 
 
 async def _team_match_dates(world_id: str, season: int) -> dict:
@@ -120,9 +138,8 @@ LOAN_COLLECTION_DAYS = 3
 LOAN_TOP_N_SQUAD = 14
 LOAN_MIN_TEAM_GAMES_SINCE_ARRIVAL = 5
 LOAN_REEVAL_USAGE_THRESHOLD = 0.40
-# (mes_inicio, dia_inicio, mes_fim, dia_fim), por mercado.
-LOAN_WINDOWS_EUROPE = [(7, 1, 8, 31), (1, 1, 1, 31)]
-LOAN_WINDOWS_DEFAULT = [(4, 1, 4, 30), (9, 1, 9, 15)]
+# Janelas de compra/venda/emprestimo - ver config.TRANSFER_WINDOWS_*
+# (mesma janela vale pra emprestimo e pra compra/venda definitiva).
 
 # --- Recusa do jogador por destino (prestige/moral/minutagem) ---
 PLAYER_VETERAN_AGE_EXEMPT = 32
@@ -138,17 +155,22 @@ PLAYER_SALARY_TOLERANCE = 0.20
 
 class TransferService:
     @staticmethod
-    def _loan_windows_for(is_europe: bool) -> list[tuple[int, int, int, int]]:
-        return LOAN_WINDOWS_EUROPE if is_europe else LOAN_WINDOWS_DEFAULT
+    def _transfer_windows_for(is_europe: bool) -> list[tuple[int, int, int, int]]:
+        return TRANSFER_WINDOWS_EUROPE if is_europe else TRANSFER_WINDOWS_DEFAULT
 
     @staticmethod
     def _is_loan_window_open(current_date: datetime, is_europe: bool = False) -> bool:
-        for start_month, start_day, end_month, end_day in TransferService._loan_windows_for(is_europe):
+        """Mesma janela vale pra emprestimo e pra compra/venda definitiva
+        (ver _is_transfer_window_open, usado na execucao de compra)."""
+        for start_month, start_day, end_month, end_day in TransferService._transfer_windows_for(is_europe):
             start = datetime(current_date.year, start_month, start_day)
             end = datetime(current_date.year, end_month, end_day)
             if start <= current_date <= end:
                 return True
         return False
+
+    # Alias - compra/venda definitiva usa a mesma checagem de janela.
+    _is_transfer_window_open = _is_loan_window_open
 
     @staticmethod
     async def next_loan_window_open(world_id: str, is_europe: bool = False) -> datetime | None:
@@ -156,12 +178,51 @@ class TransferService:
         if TransferService._is_loan_window_open(current, is_europe):
             return current
         candidates = []
-        for start_month, start_day, _, _ in TransferService._loan_windows_for(is_europe):
+        for start_month, start_day, _, _ in TransferService._transfer_windows_for(is_europe):
             candidate = datetime(current.year, start_month, start_day)
             if candidate < current:
                 candidate = datetime(current.year + 1, start_month, start_day)
             candidates.append(candidate)
         return min(candidates) if candidates else None
+
+    @staticmethod
+    def _transfer_window_id(current_date: datetime, is_europe: bool) -> str | None:
+        """Identificador da janela aberta nesta data (None se fechada) - usado
+        pra recalcular o orcamento de transferencia europeu 1x por janela."""
+        for start_month, start_day, end_month, end_day in TransferService._transfer_windows_for(is_europe):
+            start = datetime(current_date.year, start_month, start_day)
+            end = datetime(current_date.year, end_month, end_day)
+            if start <= current_date <= end:
+                return f"{start.year}-{start_month:02d}{start_day:02d}"
+        return None
+
+    @staticmethod
+    def _transfer_budget_base(prestige: int) -> int:
+        for min_prestige, amount in TRANSFER_BUDGET_BY_PRESTIGE:
+            if prestige >= min_prestige:
+                return amount
+        return TRANSFER_BUDGET_BY_PRESTIGE[-1][1]
+
+    @staticmethod
+    async def refresh_transfer_window_budgets(world_id: str, current_date: datetime) -> None:
+        """Recalcula transfer_budget dos clubes europeus 1x por janela (item 4):
+        base por prestige + 70% das vendas desde a ultima janela, nunca acima
+        do caixa. Clubes fora da Europa (Brasil/America do Sul) nao mudam."""
+        window_id = TransferService._transfer_window_id(current_date, is_europe=True)
+        if not window_id:
+            return
+        teams = await Team.find(Team.world_id == world_id).to_list()
+        async with BulkWriter() as bw:
+            for team in teams:
+                if team.country not in EUROPE_COUNTRIES:
+                    continue
+                base = TransferService._transfer_budget_base(int(team.prestige or 0))
+                sales = int(getattr(team.finances, "sales_since_window_reset", 0) or 0)
+                budget = base + TRANSFER_BUDGET_SALES_SHARE * sales
+                budget = min(budget, int(team.finances.balance or 0))
+                team.finances.transfer_budget = max(0, round(budget))
+                team.finances.sales_since_window_reset = 0
+                await team.replace(bulk_writer=bw)
 
     @staticmethod
     async def seed_initial_loan_list(world_id: str, exclude_team_id: str | None = None) -> int:
@@ -196,7 +257,7 @@ class TransferService:
                 for player in ranked[LOAN_SEED_EXCLUDE_TOP_N:]:
                     if str(player.id) in top_n_ids:
                         continue
-                    if int(player.age or 0) <= LOAN_SEED_MAX_AGE and not player.listed_for_loan and not player.loan_listed_manual:
+                    if int(player.age or 0) <= LOAN_SEED_MAX_AGE and not player.listed_for_loan and not player.loan_listed_manual and not player.listed_for_transfer:
                         player.listed_for_loan = True
                         await player.replace()
                         marked += 1
@@ -261,6 +322,142 @@ class TransferService:
             else:
                 kept += 1
         return {"removed": removed, "kept": kept}
+
+    @staticmethod
+    async def reevaluate_transfer_listings(world_id: str, user_team_id: str | None = None) -> dict:
+        """Reavalia listed_for_transfer dos clubes CPU 1x por mes (nunca mexe
+        no time do usuario, so ele controla a propria marca). Lista se: moral
+        muito baixa (ou baixa 2 meses seguidos), veterano (>22) com pouco uso
+        e fora do top-3 da posicao, nota media <6.0 com >=5 jogos, ou contrato
+        a <6 meses. Top-14 do elenco so e listado por moral. Menor de 21 que
+        bateria criterio vai pra lista de emprestimo, nao de venda."""
+        state = await GameState.find_one(GameState.world_id == world_id)
+        season = state.current_season if state else datetime.utcnow().year
+        teams = await Team.find(Team.world_id == world_id).to_list()
+        players = await Player.find(
+            Player.world_id == world_id, Player.status == PlayerStatus.CONTRATADO,
+        ).to_list()
+        by_team: dict[str, list[Player]] = {}
+        for p in players:
+            if p.team_id and not p.owner_team_id:
+                by_team.setdefault(p.team_id, []).append(p)
+
+        stats_by_player = {
+            s.player_id: s
+            for s in await PlayerStats.find({"world_id": world_id}).to_list()
+            if s.player_id
+        }
+        team_match_dates = await _team_match_dates(world_id, season)
+        default_arrival = await _season_start_date(world_id)
+        today = await _game_date(world_id)
+
+        listed_count = 0
+        removed_count = 0
+        reasons_by_league: dict[str, dict[str, int]] = {}
+
+        for team in teams:
+            if user_team_id and str(team.id) == str(user_team_id):
+                continue  # CPU nunca lista nem retira os jogadores do usuario
+            roster = by_team.get(str(team.id), [])
+            currently_listed = [p for p in roster if p.listed_for_transfer]
+            slots_left = TRANSFER_LIST_MAX_PER_CLUB - len(currently_listed)
+            unlisted_gks = sum(
+                1 for p in roster
+                if TransferService._position_value(p.position) == "GK" and not p.listed_for_transfer
+            )
+
+            for player in roster:
+                since = player.joined_team_at or default_arrival
+                games_since = _games_since(team_match_dates.get(str(team.id), []), since)
+                if games_since < TRANSFER_LIST_MIN_GAMES_SINCE_ARRIVAL:
+                    continue
+
+                stats = stats_by_player.get(str(player.id))
+                season_stats = stats.season_stats if stats else None
+                matches_season = int(getattr(season_stats, "matches_played", 0) or 0)
+                rating_season = float(getattr(season_stats, "rating_average", 0) or 0)
+
+                moral = float(player.moral or 6.5)
+                very_low_moral = moral < TRANSFER_LIST_MORAL_VERY_LOW
+                low_moral = moral < TRANSFER_LIST_MORAL_LOW
+                player.low_moral_streak = int(player.low_moral_streak or 0) + 1 if low_moral else 0
+                moral_flag = very_low_moral or player.low_moral_streak >= 2
+
+                _, _, usage = _usage_since_arrival(stats, season, since, games_since)
+                position_rank = TransferService._position_rank(player, roster)
+                age_usage_flag = (
+                    int(player.age or 0) > TRANSFER_LIST_AGE_MIN
+                    and usage < TRANSFER_LIST_USAGE_MAX
+                    and (position_rank is None or position_rank >= TRANSFER_LIST_POSITION_TOP_N_EXEMPT)
+                )
+
+                rating_flag = matches_season >= TRANSFER_LIST_RATING_MIN_GAMES and rating_season < TRANSFER_LIST_RATING_MIN
+
+                contract_flag = False
+                if player.contract_end:
+                    end = player.contract_end.replace(tzinfo=None) if player.contract_end.tzinfo else player.contract_end
+                    months_left = (end.year - today.year) * 12 + (end.month - today.month)
+                    contract_flag = months_left <= TRANSFER_LIST_CONTRACT_MONTHS
+
+                squad_rank = _club_top_n_rank(player, roster)
+                in_top14 = squad_rank is not None and squad_rank < TRANSFER_LIST_SQUAD_TOP_N_EXEMPT
+
+                reasons_matched = []
+                if moral_flag:
+                    reasons_matched.append("moral")
+                if age_usage_flag and not in_top14:
+                    reasons_matched.append("idade_uso")
+                if rating_flag and not in_top14:
+                    reasons_matched.append("nota")
+                if contract_flag and not in_top14:
+                    reasons_matched.append("contrato")
+
+                should_list = bool(reasons_matched)
+                await player.replace()  # persiste low_moral_streak mesmo sem mudar a marca
+
+                if not should_list:
+                    if player.listed_for_transfer and not player.transfer_listed_manual:
+                        player.listed_for_transfer = False
+                        await player.replace()
+                        removed_count += 1
+                    continue
+
+                if player.listed_for_transfer or player.listed_for_loan:
+                    continue  # ja listado (venda ou emprestimo) - nao duplica
+                if slots_left <= 0:
+                    continue
+                if len(roster) - len(currently_listed) - 1 < MIN_SQUAD_SIZE:
+                    continue
+                is_gk = TransferService._position_value(player.position) == "GK"
+                if is_gk and unlisted_gks <= MIN_GOALKEEPERS:
+                    continue
+
+                if int(player.age or 0) <= TRANSFER_LIST_LOAN_AGE_LIMIT:
+                    player.listed_for_loan = True
+                else:
+                    player.listed_for_transfer = True
+                    currently_listed.append(player)
+                    slots_left -= 1
+                    if is_gk:
+                        unlisted_gks -= 1
+                await player.replace()
+                listed_count += 1
+                league = await League.find_one(League.world_id == world_id, League.teams == str(team.id))
+                league_name = league.country if league else "?"
+                bucket = reasons_by_league.setdefault(league_name, {})
+                reason_label = reasons_matched[0]
+                bucket[reason_label] = bucket.get(reason_label, 0) + 1
+
+        return {"listed": listed_count, "removed": removed_count, "by_league": reasons_by_league}
+
+    @staticmethod
+    def _position_rank(player: Player, roster: list) -> int | None:
+        """Posicao (0-indexado) do jogador entre os do mesmo time na MESMA
+        posicao exata (nao no grupo posicional inteiro), por overall."""
+        position = TransferService._position_value(player.position)
+        same_position = [p for p in roster if TransferService._position_value(p.position) == position]
+        ranked = sorted(same_position, key=lambda p: float(p.overall or 0), reverse=True)
+        return next((i for i, p in enumerate(ranked) if str(p.id) == str(player.id)), None)
 
     @staticmethod
     async def _close_loan_notifications(proposal: TransferProposal, status: str, message: str):
@@ -835,6 +1032,10 @@ class TransferService:
         user_team_id = user_team.team_id if user_team else None
         user_team_model = await get_in_world(Team, user_team_id, world_id) if user_team_id else None
         market_country = country or (user_team_model.country if user_team_model else "Brasil")
+        # Compra/venda definitiva (de jogador contratado) so roda dentro da
+        # janela deste mercado; agente livre fica de fora (contrata em
+        # qualquer data) e emprestimo ja tem sua propria checagem mais abaixo.
+        buy_window_open = TransferService._is_transfer_window_open(await _game_date(world_id), market_country in EUROPE_COUNTRIES)
         # Fora do mercado do próprio país do usuário (`country` explícito), o
         # time dele não existe nesse mercado, então não há exclusão a fazer.
         excluded_team_id = str(user_team_id) if (country is None or (user_team_model and user_team_model.country == country)) else None
@@ -890,7 +1091,7 @@ class TransferService:
         for player in players:
             if (
                 player.team_id and str(player.team_id) != str(user_team_id or "")
-                and not player.listed_for_loan and not player.loan_listed_manual
+                and not player.listed_for_loan and not player.loan_listed_manual and not player.listed_for_transfer
             ):
                 club_roster = players_by_team.get(player.team_id, [])
                 rank = _club_top_n_rank(player, club_roster)
@@ -1031,6 +1232,8 @@ class TransferService:
         ]
 
         for team in serie_a_buyers:
+            if not buy_window_open:
+                continue
             roster = players_by_team.get(str(team.id), [])
             profile = TransferService._transfer_profile(team)
             selected_priority = TransferService._select_priority(profile)
@@ -1049,7 +1252,9 @@ class TransferService:
                 stats = stats_by_player_id.get(str(player.id))
                 if not TransferService._passes_profile_filter(player, stats, seller, team, profile):
                     continue
-                if not TransferService._team_needs_position(
+                # Listado pra venda atrai proposta mesmo sem o comprador
+                # precisar da posicao; nao listado so recebe se precisar.
+                if not player.listed_for_transfer and not TransferService._team_needs_position(
                     team,
                     roster,
                     TransferService._position_value(player.position),
@@ -1105,12 +1310,22 @@ class TransferService:
 
                 is_essential = not player.listed_for_transfer and await TransferService._is_essential_player(player, seller)
                 market_value = max(1, int(player.market_value or 0))
-                asking_price = round(market_value * (ESSENTIAL_ASKING_MULTIPLIER if is_essential else NORMAL_ASKING_MULTIPLIER))
-                offered_value = market_value
+                if player.listed_for_transfer:
+                    # Pedido do vendedor = 95% do valor; 1a oferta sorteada
+                    # entre 80% e 90%, sobe nas contrapropostas ate o pedido.
+                    asking_price = round(market_value * TRANSFER_LISTED_ASKING_RATIO)
+                    offered_value = round(market_value * random.uniform(
+                        TRANSFER_LISTED_FIRST_OFFER_MIN, TRANSFER_LISTED_FIRST_OFFER_MAX,
+                    ))
+                else:
+                    asking_price = round(market_value * (ESSENTIAL_ASKING_MULTIPLIER if is_essential else NORMAL_ASKING_MULTIPLIER))
+                    offered_value = market_value
                 for _ in range(BUY_OFFER_MAX_RAISES):
                     if offered_value >= asking_price:
                         break
                     offered_value = round(offered_value * (1 + BUY_OFFER_RAISE_STEP))
+                if player.listed_for_transfer:
+                    offered_value = min(offered_value, asking_price)
                 salary = TransferService._cpu_offer_salary(player, team, strong_need=True)
                 if int(team.finances.balance or 0) < offered_value:
                     continue
@@ -1579,6 +1794,15 @@ class TransferService:
 
         offer_details = proposal.offer_details or {}
 
+        # Compra definitiva so fecha dentro da janela do pais do clube
+        # comprador - vale pra CPU e pro usuario. Agente livre fica de fora:
+        # pode ser contratado em qualquer data (emprestimo ja tinha sua
+        # propria checagem de janela mais acima, na geracao/essencialidade).
+        if proposal.offer_type == "buy":
+            is_europe = (to_team.country or "") in EUROPE_COUNTRIES
+            if not TransferService._is_transfer_window_open(await _game_date(proposal.world_id), is_europe):
+                return "refused", f"Janela de transferencias fechada para {to_team.name}."
+
         if proposal.offer_type == "loan":
             if not from_team:
                 return "refused", "Jogador sem clube de origem para emprestimo."
@@ -1634,7 +1858,13 @@ class TransferService:
 
             offered = int(offer_details.get("offered_value") or 0)
             market_value = int(player.market_value or 0)
-            if offer_details.get("cpu_initiated"):
+            if player.listed_for_transfer:
+                # Piso de aceite do listado (85% do valor) vale pra CPU e pro
+                # usuario igual; abaixo disso nunca aceita.
+                min_acceptable = round(market_value * TRANSFER_LISTED_MIN_ACCEPT_RATIO)
+                if offered < min_acceptable:
+                    return "refused", f"{from_team.name} recusou: oferta abaixo do minimo aceito para jogador a venda ({min_acceptable:,})."
+            elif offer_details.get("cpu_initiated"):
                 asking_price = int(offer_details.get("asking_price") or market_value)
                 if offered < asking_price:
                     return "refused", f"{from_team.name} recusou a compra. Pedia {asking_price:,}, oferta maxima foi {offered:,}."
@@ -1644,6 +1874,11 @@ class TransferService:
                     return "refused", f"{from_team.name} recusou a compra. Valor minimo esperado: {min_acceptable}."
             if int(to_team.finances.balance or 0) < offered:
                 return "refused", f"{to_team.name} nao tem saldo para concluir a compra."
+            # Orcamento de transferencia so limita clube europeu (item 4);
+            # fora da Europa (Brasil/America do Sul) so o caixa limita, como
+            # sempre foi.
+            if (to_team.country or "") in EUROPE_COUNTRIES and offered > int(to_team.finances.transfer_budget or 0):
+                return "refused", f"{to_team.name} nao tem orcamento de transferencia para esta compra."
 
             current_season = int(offer_details.get("season") or 0)
             if current_season and await TransferService._recently_acquired(player, proposal.world_id, current_season):
@@ -1665,6 +1900,8 @@ class TransferService:
                 return "refused", refusal_reason
 
             from_team.finances.balance += offered
+            if (from_team.country or "") in EUROPE_COUNTRIES:
+                from_team.finances.sales_since_window_reset = int(getattr(from_team.finances, "sales_since_window_reset", 0) or 0) + offered
             to_team.finances.balance -= offered
             to_team.finances.transfer_budget = max(0, int(to_team.finances.transfer_budget or 0) - offered)
             await TransferService._remove_player_from_team(str(player.id), from_team)
@@ -1673,6 +1910,9 @@ class TransferService:
             player.owner_team_id = None
             player.joined_team_at = await _game_date(proposal.world_id)
             player.status = PlayerStatus.CONTRATADO
+            player.listed_for_transfer = False
+            player.transfer_listed_manual = False
+            player.low_moral_streak = 0
             offered_salary = int(offer_details.get("offered_salary") or 0)
             if offered_salary > int(player.salary or 0):
                 player.salary = offered_salary

@@ -178,6 +178,7 @@ async def serialize_roster_player(p: Player, is_starter: bool, unavailable_reaso
         "loan_from_team_name": owner_team_name,
         "loan_end": p.loan_end.isoformat() if p.loan_end else None,
         "listed_for_loan": p.listed_for_loan,
+        "listed_for_transfer": p.listed_for_transfer,
         "signing_bonus_monthly": getattr(p, "signing_bonus_monthly", 0),
         "signing_bonus_months": getattr(p, "signing_bonus_months", 0),
     }

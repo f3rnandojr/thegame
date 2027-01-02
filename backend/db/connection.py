@@ -33,14 +33,29 @@ async def init_db():
     from models.simulation_run import SimulationRun
     from models.coach_history import CoachHistory
     from models.tactics_visual_config import TacticsVisualConfig
+    from models.scout import ScoutPreset, ScoutWatchlistEntry
 
     client = AsyncIOMotorClient(MONGO_URI)
     await init_beanie(
         database=client[MONGO_DB],
-        document_models=[Player, Coach, Team, Match, UserTeam, PlayerStats, OpponentState, League, Standings, Nationality, Sponsor, Sponsorship, Transaction, Stadium, GameSave, GameState, Notification, TrainingTeam, TransferProposal, YouthAcademy, Staff, SimulationRun, CoachHistory, TacticsVisualConfig]
+        document_models=[Player, Coach, Team, Match, UserTeam, PlayerStats, OpponentState, League, Standings, Nationality, Sponsor, Sponsorship, Transaction, Stadium, GameSave, GameState, Notification, TrainingTeam, TransferProposal, YouthAcademy, Staff, SimulationRun, CoachHistory, TacticsVisualConfig, ScoutPreset, ScoutWatchlistEntry]
     )
 
     col = PlayerStats.get_pymongo_collection()
     await col.create_index([("position", 1), ("season_stats.tackles_completed", -1)])
     await col.create_index([("season_stats.rating_average", -1)])
     await col.create_index([("season_stats.pass_accuracy", -1)])
+    await col.create_index([("world_id", 1), ("player_id", 1)])
+
+    # Indices do Olheiro (filtros combinados sem carregar todos os jogadores).
+    player_col = Player.get_pymongo_collection()
+    await player_col.create_index([("world_id", 1), ("position", 1), ("overall", -1)])
+    await player_col.create_index([("world_id", 1), ("age", 1)])
+    await player_col.create_index([("world_id", 1), ("market_value", -1)])
+    await player_col.create_index([("world_id", 1), ("team_id", 1)])
+
+    team_col = Team.get_pymongo_collection()
+    await team_col.create_index([("world_id", 1), ("country", 1)])
+
+    watchlist_col = ScoutWatchlistEntry.get_pymongo_collection()
+    await watchlist_col.create_index([("world_id", 1), ("player_id", 1)], unique=True)

@@ -1,5 +1,5 @@
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 from bson import ObjectId
@@ -30,6 +30,11 @@ class ProposalRequest(BaseModel):
 
 
 class ListedForLoanRequest(BaseModel):
+    world_id: str = "legacy"
+    listed: bool
+
+
+class ListedForTransferRequest(BaseModel):
     world_id: str = "legacy"
     listed: bool
 
@@ -93,6 +98,23 @@ async def set_listed_for_loan(player_id: str, req: ListedForLoanRequest):
     player.loan_listed_manual = bool(req.listed)
     await player.replace()
     return {"player_id": str(player.id), "listed_for_loan": player.listed_for_loan}
+
+
+@router.post("/players/{player_id}/listed-for-transfer")
+async def set_listed_for_transfer(player_id: str, req: ListedForTransferRequest):
+    player = await get_in_world(Player, player_id, req.world_id)
+    if not player:
+        raise HTTPException(404, "Jogador nao encontrado")
+    if player.status != PlayerStatus.CONTRATADO or not player.team_id:
+        raise HTTPException(400, "Jogador precisa estar contratado por um clube para ser listado")
+    if player.owner_team_id:
+        raise HTTPException(400, "Jogador emprestado nao pode ser listado para venda")
+    if req.listed and player.listed_for_loan:
+        raise HTTPException(400, "Jogador ja esta listado para emprestimo")
+    player.listed_for_transfer = bool(req.listed)
+    player.transfer_listed_manual = bool(req.listed)
+    await player.replace()
+    return {"player_id": str(player.id), "listed_for_transfer": player.listed_for_transfer}
 
 
 def _deal_key(tx: Transaction) -> tuple:
@@ -227,6 +249,10 @@ async def search_players(
             query["listed_for_loan"] = True
             query["owner_team_id"] = None
             query["status"] = PlayerStatus.CONTRATADO.value
+        elif status == "a_venda":
+            query["listed_for_transfer"] = True
+            query["owner_team_id"] = None
+            query["status"] = PlayerStatus.CONTRATADO.value
         elif status not in {s.value for s in PlayerStatus}:
             raise HTTPException(status_code=400, detail="Status invalido")
         else:
@@ -276,6 +302,7 @@ async def search_players(
             "team_name": team_name,
             "team_country": team_country,
             "listed_for_loan": bool(p.listed_for_loan),
+            "listed_for_transfer": bool(p.listed_for_transfer),
             "moral": p.moral,
             "minutes_played": (stats_by_player.get(str(p.id)).season_stats.minutes_played if stats_by_player.get(str(p.id)) else 0),
             "matches_played": (stats_by_player.get(str(p.id)).season_stats.matches_played if stats_by_player.get(str(p.id)) else 0),
@@ -387,7 +414,18 @@ async def transfer_history(
 
     year = _season_year(season) if season else None
     if year:
-        query["date"] = {"$gte": datetime(year, 4, 1), "$lt": datetime(year + 1, 4, 1)}
+        # A pre-temporada (ate preseason_days antes de 1/abr) ja pertence a
+        # temporada do ano seguinte (current_season) no resto do jogo - sem
+        # isso, transacoes de marco (pre-temporada) sumiam do filtro por
+        # temporada, indo parar no ano anterior.
+        state = await GameState.find_one(GameState.world_id == world_id)
+        preseason_days = max(0, int(getattr(state, "preseason_days", 10) or 10) - 1) if state else 9
+        anchor = state.season_anchor(year) if state else datetime(year, 4, 1)
+        anchor_next = state.season_anchor(year + 1) if state else datetime(year + 1, 4, 1)
+        query["date"] = {
+            "$gte": anchor - timedelta(days=preseason_days),
+            "$lt": anchor_next - timedelta(days=preseason_days),
+        }
 
     league_team_ids = None
     if league_id:

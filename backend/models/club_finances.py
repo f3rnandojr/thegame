@@ -9,3 +9,4 @@ class ClubFinances(BaseModel):
     monthly_expenses: int = 0
     monthly_balance:  int = 0
     sponsorship_ids:  list[str] = []
+    sales_since_window_reset: int = 0  # acumulado p/ recalculo do transfer_budget europeu na proxima janela

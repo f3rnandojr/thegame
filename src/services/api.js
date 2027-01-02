@@ -118,8 +118,20 @@ export const transferAPI = {
   historyFilters: (params = {}) => api.get('/transfers/history-filters', { params }),
   setListedForLoan: (playerId, listed, worldId) =>
     api.post(`/transfers/players/${normalizeId(playerId)}/listed-for-loan`, { listed, world_id: worldId || 'legacy' }),
+  setListedForTransfer: (playerId, listed, worldId) =>
+    api.post(`/transfers/players/${normalizeId(playerId)}/listed-for-transfer`, { listed, world_id: worldId || 'legacy' }),
   listProposals: (worldId, limit) => api.get('/transfers/proposals', { params: { world_id: worldId || 'legacy', limit: limit || 50 } }),
   loanWindow: (params = {}) => api.get('/transfers/loan-window', { params }),
+}
+
+export const scoutAPI = {
+  search: (params = {}) => api.get('/scout/search', { params }),
+  presets: (params = {}) => api.get('/scout/presets', { params }),
+  savePreset: (data = {}) => api.post('/scout/presets', data),
+  deletePreset: (presetId, worldId) => api.delete(`/scout/presets/${presetId}`, { params: { world_id: worldId || 'legacy' } }),
+  watchlist: (params = {}) => api.get('/scout/watchlist', { params }),
+  toggleWatchlist: (playerId, watch, worldId) =>
+    api.post(`/scout/watchlist/${normalizeId(playerId)}`, { watch, world_id: worldId || 'legacy' }),
 }
 
 export const gameAPI = {

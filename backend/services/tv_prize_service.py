@@ -93,8 +93,10 @@ async def award_tv_upfront(league: League) -> list[dict]:
     if amount <= 0:
         return []
 
+    from services.transfer_service import _game_date  # import tardio evita ciclo de import
+
     awarded = []
-    now = datetime.utcnow()
+    now = await _game_date(league.world_id)
     for team_id in league.teams:
         existing = await Transaction.find_one(
             Transaction.team_id == team_id,
@@ -129,10 +131,12 @@ async def award_tv_upfront(league: League) -> list[dict]:
 
 
 async def award_final_prize_money(league: League) -> list[dict]:
+    from services.transfer_service import _game_date  # import tardio evita ciclo de import
+
     rows = await Standings.find(Standings.league_id == str(league.id), Standings.world_id == league.world_id).to_list()
     rows.sort(key=lambda s: (s.position or 999, -s.points, -s.goal_difference, -s.goals_for, s.team_name))
     awarded = []
-    now = datetime.utcnow()
+    now = await _game_date(league.world_id)
 
     for index, row in enumerate(rows, start=1):
         position = row.position or index
