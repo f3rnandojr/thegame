@@ -12,6 +12,7 @@ from routes.finance_route   import router as finance_router
 from routes.save_route      import router as save_router
 from routes.transfer_route  import router as transfer_router
 from routes.scout_route     import router as scout_router
+from routes.player_import_route import router as player_import_router
 from routes.game_route      import router as game_router
 from routes.notifications_route import router as notifications_router
 from routes.engine_route    import router as engine_router
@@ -53,6 +54,7 @@ app.include_router(finance_router, prefix="/finance", tags=["finance"])
 app.include_router(save_router, prefix="/save", tags=["save"])
 app.include_router(transfer_router, prefix="/transfers", tags=["transfers"])
 app.include_router(scout_router)
+app.include_router(player_import_router)
 app.include_router(game_router, prefix="/game", tags=["game"])
 app.include_router(notifications_router, prefix="/notifications", tags=["notifications"])
 app.include_router(engine_router, prefix="/engine", tags=["engine"])

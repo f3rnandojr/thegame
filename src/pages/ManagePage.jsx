@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { teamsAPI, saveAPI, clubImportAPI, coachAPI } from '../services/api'
+import IncludePlayersPanel from '../components/IncludePlayersPanel'
 
 const PLAY_STYLES = ['possession', 'counter_attack', 'direct', 'high_press', 'park_the_bus']
 const FORMATIONS = ['4-3-3', '4-4-2', '4-2-3-1', '3-5-2', '5-3-2', '4-1-4-1']
@@ -20,6 +21,8 @@ export default function ManagePage({ navigate }) {
   const [selectedClubIds, setSelectedClubIds] = useState(new Set())
   const [importing, setImporting] = useState(false)
   const [importMsg, setImportMsg] = useState('')
+
+  const [showIncludePlayers, setShowIncludePlayers] = useState(false)
 
   const [showCoach, setShowCoach] = useState(false)
   const [freeCoaches, setFreeCoaches] = useState([])
@@ -213,6 +216,14 @@ export default function ManagePage({ navigate }) {
           {importLoading ? 'Carregando...' : 'Importar Clubes'}
         </button>
 
+        <button onClick={() => setShowIncludePlayers(v => !v)} style={{
+          ...btnBase, width: 300, padding: '18px 0', fontSize: 14,
+          background: 'var(--bg-card)', border: '1px solid rgba(59,130,246,0.35)',
+          color: '#3b82f6', borderRadius: 8,
+        }}>
+          Incluir Jogadores
+        </button>
+
         <button onClick={handleToggleCoach} style={{
           ...btnBase, width: 300, padding: '18px 0', fontSize: 14,
           background: 'var(--bg-card)', border: '1px solid rgba(59,130,246,0.35)',
@@ -363,6 +374,8 @@ export default function ManagePage({ navigate }) {
             )}
           </div>
         )}
+
+        {showIncludePlayers && <IncludePlayersPanel />}
 
         {showCoach && (
           <div style={{ width: 420, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 10, marginTop: 4 }}>

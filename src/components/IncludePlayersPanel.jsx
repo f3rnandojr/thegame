@@ -1,0 +1,237 @@
+import { useEffect, useState } from 'react'
+import { clubImportAPI, playerImportAPI } from '../services/api'
+
+const btnBase = {
+  cursor: 'pointer', fontFamily: 'var(--font-display)', fontWeight: 800,
+  textTransform: 'uppercase', letterSpacing: '0.08em', borderRadius: 6,
+  border: '1px solid rgba(255,255,255,0.1)',
+}
+
+const selectStyle = {
+  height: 38, padding: '0 10px', borderRadius: 6,
+  background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.1)',
+  color: 'var(--text-primary)', fontFamily: 'var(--font-display)', fontSize: 13, cursor: 'pointer',
+}
+
+function formatCurrency(value) {
+  if (!value) return '€0'
+  return '€' + new Intl.NumberFormat('pt-BR').format(Math.round(value))
+}
+
+export default function IncludePlayersPanel() {
+  const [countries, setCountries] = useState([])
+  const [selectedCountry, setSelectedCountry] = useState('')
+  const [clubs, setClubs] = useState([])
+  const [selectedClubId, setSelectedClubId] = useState('')
+  const [file, setFile] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [review, setReview] = useState(null)
+  const [actions, setActions] = useState({})
+  const [chosenCandidate, setChosenCandidate] = useState({})
+  const [warnings, setWarnings] = useState([])
+  const [applying, setApplying] = useState(false)
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+
+  async function loadCountries() {
+    try {
+      const r = await clubImportAPI.countries()
+      setCountries(r.data)
+    } catch {
+      setError('Erro ao carregar paises.')
+    }
+  }
+
+  async function loadClubs(country) {
+    setSelectedCountry(country)
+    setSelectedClubId('')
+    setClubs([])
+    if (!country) return
+    try {
+      const r = await clubImportAPI.clubs(country, 'legacy')
+      setClubs(r.data)
+    } catch {
+      setError('Erro ao carregar clubes deste pais.')
+    }
+  }
+
+  useEffect(() => { loadCountries() }, [])
+
+  async function handlePreview() {
+    if (!selectedClubId || !file) return
+    setLoading(true)
+    setError('')
+    setReview(null)
+    setResult(null)
+    try {
+      const r = await playerImportAPI.preview(selectedClubId, file)
+      setReview(r.data)
+      const initialActions = {}
+      const initialChosen = {}
+      r.data.rows.forEach(row => {
+        initialActions[row.row_index] = row.default_action === 'escolher' ? 'mover' : row.default_action
+        if (row.candidates.length) initialChosen[row.row_index] = row.candidates[0].player_id
+      })
+      setActions(initialActions)
+      setChosenCandidate(initialChosen)
+      await refreshWarnings(r.data.rows, initialActions, initialChosen)
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Nao foi possivel ler o CSV.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function buildRowsPayload(rows, actionsMap, chosenMap) {
+    return rows.map(row => ({
+      ...row,
+      action: actionsMap[row.row_index] || row.default_action,
+      chosen_player_id: chosenMap[row.row_index] || null,
+    }))
+  }
+
+  async function refreshWarnings(rows, actionsMap, chosenMap) {
+    try {
+      const payload = buildRowsPayload(rows, actionsMap, chosenMap)
+      const r = await playerImportAPI.warnings(selectedClubId, payload)
+      setWarnings(r.data.warnings || [])
+    } catch {
+      setWarnings([])
+    }
+  }
+
+  function setAction(rowIndex, value) {
+    const next = { ...actions, [rowIndex]: value }
+    setActions(next)
+    refreshWarnings(review.rows, next, chosenCandidate)
+  }
+
+  function setCandidate(rowIndex, playerId) {
+    const next = { ...chosenCandidate, [rowIndex]: playerId }
+    setChosenCandidate(next)
+    refreshWarnings(review.rows, actions, next)
+  }
+
+  async function handleApply() {
+    if (!review) return
+    setApplying(true)
+    setError('')
+    try {
+      const payload = buildRowsPayload(review.rows, actions, chosenCandidate)
+      const r = await playerImportAPI.apply(selectedClubId, payload)
+      setResult(r.data)
+      setReview(null)
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Erro ao aplicar a importacao.')
+    } finally {
+      setApplying(false)
+    }
+  }
+
+  return (
+    <div style={{ width: 680, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 12, marginTop: 4 }}>
+      <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.12em' }}>
+        Incluir jogadores (CSV) — altera a base usada por saves novos; saves existentes nao mudam
+      </div>
+
+      <div style={{ display: 'flex', gap: 10 }}>
+        <select value={selectedCountry} onChange={e => loadClubs(e.target.value)} style={{ ...selectStyle, flex: 1 }}>
+          <option value="">País...</option>
+          {countries.map(c => <option key={c.country} value={c.country}>{c.country} ({c.club_count})</option>)}
+        </select>
+        <select value={selectedClubId} onChange={e => setSelectedClubId(e.target.value)} disabled={!clubs.length} style={{ ...selectStyle, flex: 1 }}>
+          <option value="">Clube de destino...</option>
+          {clubs.map(c => <option key={c.external_id} value={c.external_id}>{c.name}</option>)}
+        </select>
+      </div>
+
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+        <input type="file" accept=".csv" onChange={e => setFile(e.target.files?.[0] || null)} style={{ color: 'var(--text-secondary)', fontSize: 12 }} />
+        <button
+          onClick={handlePreview}
+          disabled={!selectedClubId || !file || loading}
+          style={{ ...btnBase, padding: '9px 16px', fontSize: 12, background: (!selectedClubId || !file) ? 'rgba(255,255,255,0.06)' : '#1e3a8a', color: '#fff' }}
+        >
+          {loading ? 'Lendo...' : 'Conferir CSV'}
+        </button>
+      </div>
+
+      {error && <div style={{ color: '#ef5350', fontSize: 12 }}>{error}</div>}
+
+      {result && (
+        <div style={{ background: 'rgba(0,230,118,0.08)', border: '1px solid rgba(0,230,118,0.3)', borderRadius: 8, padding: 12, fontSize: 12, color: '#00e676' }}>
+          Importado: {result.moved.length} movido(s), {result.created.length} criado(s), {result.ignored.length} ignorado(s).
+          {result.backups?.length > 0 && <div style={{ marginTop: 4, color: 'var(--text-muted)' }}>Backup: {result.backups.join(', ')}</div>}
+        </div>
+      )}
+
+      {review && (
+        <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8, overflow: 'hidden' }}>
+          <div style={{ padding: '10px 14px', borderBottom: '1px solid rgba(255,255,255,0.06)', fontSize: 11, color: 'var(--text-muted)' }}>
+            Destino: {review.destination.name} ({review.destination_current_squad_size} jogadores atuais) — {review.rows.length} linha(s) no CSV
+          </div>
+
+          {warnings.length > 0 && (
+            <div style={{ padding: '10px 14px', background: 'rgba(255,215,64,0.08)', borderBottom: '1px solid rgba(255,215,64,0.2)' }}>
+              {warnings.map((w, i) => (
+                <div key={i} style={{ fontSize: 12, color: '#ffd740' }}>⚠ {w}</div>
+              ))}
+            </div>
+          )}
+
+          <div style={{ maxHeight: 420, overflowY: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+              <thead>
+                <tr style={{ background: '#16161a' }}>
+                  {['Jogador', 'Clube atual', 'Overall', 'Ação'].map(h => (
+                    <th key={h} style={{ padding: '7px 10px', textAlign: 'left', color: '#9aa0a6', fontSize: 10, textTransform: 'uppercase' }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {review.rows.map((row, idx) => (
+                  <tr key={row.row_index} style={{ background: idx % 2 === 0 ? '#101014' : '#0b0b0f', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                    <td style={{ padding: '7px 10px' }}>
+                      {row.name} <span style={{ color: 'var(--text-muted)' }}>({row.position}, {row.age}a)</span>
+                    </td>
+                    <td style={{ padding: '7px 10px', color: 'var(--text-muted)' }}>
+                      {row.candidates.length > 1 ? (
+                        <select value={chosenCandidate[row.row_index] || ''} onChange={e => setCandidate(row.row_index, e.target.value)} style={{ ...selectStyle, height: 28, fontSize: 11 }}>
+                          {row.candidates.map(c => (
+                            <option key={c.player_id} value={c.player_id}>{c.current_club_name} (ov. {c.overall})</option>
+                          ))}
+                        </select>
+                      ) : row.candidates.length === 1 ? (
+                        `${row.candidates[0].current_club_name} (ov. ${row.candidates[0].overall})`
+                      ) : (
+                        'não encontrado na base'
+                      )}
+                    </td>
+                    <td style={{ padding: '7px 10px' }}>{row.computed_overall}</td>
+                    <td style={{ padding: '7px 10px' }}>
+                      <select value={actions[row.row_index]} onChange={e => setAction(row.row_index, e.target.value)} style={{ ...selectStyle, height: 28, fontSize: 11 }}>
+                        {row.candidates.length > 0 && <option value="mover">Mover</option>}
+                        {row.candidates.length === 0 && <option value="criar">Criar</option>}
+                        <option value="ignorar">Ignorar</option>
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div style={{ padding: 12, display: 'flex', justifyContent: 'flex-end' }}>
+            <button
+              onClick={handleApply}
+              disabled={applying}
+              style={{ ...btnBase, padding: '10px 20px', fontSize: 12, background: '#1e3a8a', color: '#fff' }}
+            >
+              {applying ? 'Aplicando...' : 'Confirmar importação'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

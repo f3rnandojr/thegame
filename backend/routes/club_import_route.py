@@ -170,12 +170,12 @@ async def import_clubs(req: ImportClubsRequest):
 
         # Estimativa interna so para moldar o teto por jogador (nao e' o teto final do clube).
         wage_budget_annual = round(balance * 0.3)
+        starter_idx, _bench_idx = svc.assign_lineup_by_formation(squad)
+        starter_idx_set = set(starter_idx)
         starter_ids, bench_ids = [], []
-        gk_assigned = False
         squad_salaries = []
-        for p in squad:
-            is_starter = (p["position"] == "GK" and not gk_assigned) or (len(starter_ids) < 11 and p["position"] != "GK")
-            is_starter = is_starter and len(starter_ids) < 11
+        for i, p in enumerate(squad):
+            is_starter = i in starter_idx_set
             salary = svc.calculate_monthly_salary(
                 market_value=p["market_value"],
                 age=p["age"],
@@ -200,8 +200,6 @@ async def import_clubs(req: ImportClubsRequest):
             squad_salaries.append(salary)
             if is_starter:
                 starter_ids.append(str(player.id))
-                if p["position"] == "GK":
-                    gk_assigned = True
             else:
                 bench_ids.append(str(player.id))
         if squad:

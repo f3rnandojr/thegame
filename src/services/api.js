@@ -27,6 +27,17 @@ export const clubImportAPI = {
   importClubs: (worldId, externalIds) => api.post('/club-import/clubs', { world_id: worldId || 'legacy', external_ids: externalIds }),
 }
 
+export const playerImportAPI = {
+  preview: (destinationExternalId, file) => {
+    const form = new FormData()
+    form.append('destination_external_id', destinationExternalId)
+    form.append('file', file)
+    return api.post('/player-import/preview', form, { headers: { 'Content-Type': 'multipart/form-data' } })
+  },
+  warnings: (destinationExternalId, rows) => api.post('/player-import/warnings', { destination_external_id: destinationExternalId, rows }),
+  apply: (destinationExternalId, rows) => api.post('/player-import/apply', { destination_external_id: destinationExternalId, rows }),
+}
+
 export const coachAPI = {
   list: (worldId, available) => api.get('/coaches/', { params: { world_id: worldId || 'legacy', ...(available !== undefined ? { available } : {}) } }),
   create: (data, worldId) => api.post('/coaches/', data, { params: { world_id: worldId || 'legacy' } }),

@@ -351,3 +351,49 @@ def _players_by_club() -> dict[str, list[dict]]:
 
 def get_squad_for_club(external_id: str) -> list[dict]:
     return _players_by_club().get(external_id, [])
+
+
+# Formacao fixa (mesma forma usada na rotacao da CPU, services/... /
+# routes/league_route.py) - usada pra escalar titulares por posicao em vez
+# de so pegar os 11 de maior overall sem olhar a posicao.
+LINEUP_FORMATION_SLOTS = [
+    ("GK", 1), ("CB", 2), ("LB", 1), ("RB", 1),
+    ("CDM", 1), ("CM", 2), ("CAM", 1),
+    ("LW", 1), ("RW", 1), ("ST", 1),
+]
+
+
+def assign_lineup_by_formation(squad: list[dict]) -> tuple[list[int], list[int]]:
+    """Recebe uma lista de jogadores (dicts com 'position' e 'overall') e
+    devolve (indices_titulares, indices_reserva): o titular de cada posicao
+    da formacao e sempre o de maior overall naquela posicao, sempre 1
+    goleiro; o resto do elenco vira reserva."""
+    by_position: dict[str, list[int]] = {}
+    for idx, p in enumerate(squad):
+        by_position.setdefault(p["position"], []).append(idx)
+    for pos in by_position:
+        by_position[pos].sort(key=lambda i: -squad[i]["overall"])
+
+    starters: list[int] = []
+    used = set()
+    for position, count in LINEUP_FORMATION_SLOTS:
+        for idx in by_position.get(position, []):
+            if len([s for s in starters if squad[s]["position"] == position]) >= count:
+                break
+            if idx in used:
+                continue
+            starters.append(idx)
+            used.add(idx)
+
+    remaining = sorted(
+        [i for i in range(len(squad)) if i not in used and squad[i]["position"] != "GK"],
+        key=lambda i: -squad[i]["overall"],
+    )
+    for idx in remaining:
+        if len(starters) >= 11:
+            break
+        starters.append(idx)
+        used.add(idx)
+
+    bench = [i for i in range(len(squad)) if i not in used]
+    return starters, bench
