@@ -124,6 +124,21 @@ def apply_attribute_growth(player: Player, points: int) -> bool:
     return changed
 
 
+def yearly_growth_target(age: int) -> float:
+    """Meta de ganho de overall/ano (jogador que joga e tem potencial),
+    compartilhada pelo treino diario (seu time) e pelo motor mensal (CPU)."""
+    from config import (
+        GROWTH_TARGET_PER_YEAR_U21, GROWTH_TARGET_PER_YEAR_22_25, GROWTH_TARGET_PER_YEAR_26_31,
+    )
+    if age <= 21:
+        return GROWTH_TARGET_PER_YEAR_U21
+    if age <= 25:
+        return GROWTH_TARGET_PER_YEAR_22_25
+    if age <= 31:
+        return GROWTH_TARGET_PER_YEAR_26_31
+    return 0.0
+
+
 def age_profile(age: int) -> tuple[int, float]:
     if age <= 21:
         return 85, 0.8

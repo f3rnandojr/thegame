@@ -18,3 +18,4 @@ class Notification(Document):
 
     class Settings:
         name = "notifications"
+        indexes = [[("world_id", 1), ("status", 1), ("team_id", 1)]]

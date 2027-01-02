@@ -1,8 +1,15 @@
 from __future__ import annotations
 
+import os
 import random
 from datetime import datetime
 from typing import Optional
+
+# Noticia de contratacao/demissao de tecnico de outro clube (CPU) na caixa de
+# entrada: ligada por padrao. Quando o evento e do proprio clube do save
+# (contratacao/demissao do tecnico dele mesmo), a noticia sempre chega,
+# independente disso.
+NOTIFY_CPU_COACHES = os.getenv("NOTIFY_CPU_COACHES", "true").lower() == "true"
 
 from models.coach import Coach, CoachTitle
 from models.coach_history import CoachHistory
@@ -311,6 +318,7 @@ async def fill_coach_vacancies(
                 changes.append({"team_id": str(destination.id), "coach_id": coach_id, "reason": reason})
                 await _broadcast_manager_news(
                     world_id, 0, "Contratação", f"{destination.name} anuncia {coach.name}.",
+                    event_team_id=str(destination.id),
                 )
             filled = True
             break
@@ -339,7 +347,7 @@ async def fill_coach_vacancies(
         await append_coach_history(vacancy, None, coach, "coach_hired", 0, season)
         moves[coach_id] = moves.get(coach_id, 0) + 1
         changes.append({"team_id": str(vacancy.id), "coach_id": coach_id, "reason": "coach_hired"})
-        await _broadcast_manager_news(world_id, 0, "Contratação", f"{vacancy.name} anuncia {coach.name}.")
+        await _broadcast_manager_news(world_id, 0, "Contratação", f"{vacancy.name} anuncia {coach.name}.", event_team_id=str(vacancy.id))
     return changes
 
 
@@ -391,7 +399,7 @@ async def appoint_user_manager(save: GameSave, team: Team, round_number: int, re
     team.coach_tenure_wins = 0
     team.ultimatum_games_left = None
     await team.replace()
-    await _broadcast_manager_news(save.world_id, round_number, "Contratação", f"{team.name} anuncia {manager.name}.")
+    await _broadcast_manager_news(save.world_id, round_number, "Contratação", f"{team.name} anuncia {manager.name}.", event_team_id=str(team.id))
 
     save.manager_coach_id = str(manager.id)
     save.manager_team_id = str(team.id)
@@ -423,13 +431,18 @@ async def notify_team(team: Team, title: str, content: str, kind: str, round_num
     ).insert()
 
 
-async def _broadcast_manager_news(world_id: str, round_number: int, title: str, content: str) -> None:
+async def _broadcast_manager_news(world_id: str, round_number: int, title: str, content: str, event_team_id: str | None = None) -> None:
     """Manda a noticia (demissao/contratacao de qualquer clube, CPU ou do
     usuario) para a caixa de entrada de todo save ativo neste mundo - mesma
-    caixa das notificacoes de transferencia."""
+    caixa das notificacoes de transferencia. Quando o evento e de outro clube
+    (nao o do proprio save) e NOTIFY_CPU_COACHES esta desligado, pula esse
+    save - a noticia do proprio clube do save nunca e pulada."""
     saves = await GameSave.find(GameSave.world_id == world_id, GameSave.manager_employed == True).to_list()
     for save in saves:
         if not save.manager_team_id:
+            continue
+        is_own_club_event = event_team_id is not None and str(save.manager_team_id) == str(event_team_id)
+        if not is_own_club_event and not NOTIFY_CPU_COACHES:
             continue
         await Notification(
             world_id=world_id,
@@ -505,6 +518,7 @@ async def _fire_manager(team: Team, coach: Coach | None, round_number: int, seas
         team.world_id, round_number,
         "Demissão",
         f"{team.name} demite {old_team_coach.name}." if old_team_coach else f"{team.name} demite o treinador.",
+        event_team_id=str(team.id),
     )
 
 
@@ -804,7 +818,7 @@ async def backfill_and_review_coach_tenure(world_id: str, season: str) -> list[d
         new_coach.unemployed_seasons = 0
         await new_coach.replace()
         await append_coach_history(team, None, new_coach, "coach_hired", 0, season)
-        await _broadcast_manager_news(world_id, 0, "Contratação", f"{team.name} anuncia {new_coach.name}.")
+        await _broadcast_manager_news(world_id, 0, "Contratação", f"{team.name} anuncia {new_coach.name}.", event_team_id=str(team.id))
         info["new_coach_name"] = new_coach.name
 
     return dismissed

@@ -341,11 +341,20 @@ async def _auto_train_user_team(world_id: str, season: int) -> None:
 
 
 async def _auto_simulate_cpu_rounds(world_id: str, leagues: list[League], current_date: datetime, cache=None) -> list[dict]:
-    from routes.league_route import due_round_numbers, reset_yellow_cards_on_second_turn, simulate_league_round_matches
+    from routes.league_route import (
+        due_round_numbers, expire_notifications_for_round, reset_yellow_cards_on_second_turn,
+        simulate_league_round_matches,
+    )
 
     user_team = await UserTeam.find_one(UserTeam.world_id == world_id)
     user_team_id = user_team.team_id if user_team else None
     results = []
+    # Junta os times de todas as ligas/rodadas processadas neste clique por
+    # (round_number+1, world_id) para expirar notificacoes 1 vez por rodada
+    # (com todos os times de uma vez) em vez de 1 vez por liga - mesmo
+    # resultado (expira as mesmas notificacoes), so sem reler a colecao
+    # inteira varias vezes no mesmo clique.
+    pending_expire: dict[tuple[int, str], set[str]] = {}
     for league in leagues:
         for due_round in due_round_numbers(league, current_date):
             round_item = next((r for r in league.rounds if r.round_number == due_round), None)
@@ -355,8 +364,14 @@ async def _auto_simulate_cpu_rounds(world_id: str, leagues: list[League], curren
                 await reset_yellow_cards_on_second_turn(due_round, world_id)
             results.extend(await simulate_league_round_matches(
                 league, due_round, user_team_id=user_team_id, skip_user_match=True,
-                through_date=current_date, cache=cache,
+                through_date=current_date, cache=cache, expire_notifications=False,
             ))
+            key = (due_round + 1, league.world_id)
+            pending_expire.setdefault(key, set()).update(league.teams)
+
+    for (round_number, league_world_id), team_ids in pending_expire.items():
+        await expire_notifications_for_round(list(team_ids), round_number, league_world_id)
+
     return results
 
 
@@ -747,6 +762,12 @@ async def advance_day(user_id: str = "default", world_id: str = "legacy"):
         if month_key != state.last_loan_reeval_month:
             state.last_loan_reeval_month = month_key
             await TransferService.reevaluate_loan_listings(world_id)
+        # Evolucao mensal (clubes CPU, emprestados, base promovida) + declinio
+        # de veterano em todos os clubes - so na virada do mes, nunca por dia.
+        if month_key != state.last_growth_month:
+            state.last_growth_month = month_key
+            from engine.monthly_growth_engine import process_monthly_growth_cpu_clubs
+            await process_monthly_growth_cpu_clubs(world_id)
         # Folha semanal dos clubes europeus (jogadores+tecnico+staff+base),
         # toda segunda-feira; sul-americanos continuam so no fechamento mensal.
         if current_date.weekday() == 0:

@@ -725,7 +725,7 @@ export default function SavePage({ navigate, saveId }) {
 
               {navDivider}
 
-              {matchState?.hasUnplayedMatch && save.manager?.employed ? (
+              {matchState?.hasUnplayedMatch && matchState?.canPlay && save.manager?.employed ? (
                 <>
                   <button
                     onClick={() => matchState.canPlay && navigate('tactics', { leagueId: matchState.leagueId, roundNumber: matchState.roundNumber, saveId: save.save_id })}

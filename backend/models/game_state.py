@@ -11,6 +11,7 @@ class GameState(Document):
     preseason_days: int = 10
     last_finance_month: str = ""
     last_loan_reeval_month: str = ""
+    last_growth_month: str = ""
     created_at: datetime = datetime.utcnow()
     updated_at: datetime = datetime.utcnow()
 

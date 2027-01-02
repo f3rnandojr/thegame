@@ -307,15 +307,19 @@ async def reset_yellow_cards_on_second_turn(round_number: int, world_id: str = "
 
 
 async def expire_notifications_for_round(team_ids: list[str], round_number: int, world_id: str = "legacy"):
+    team_id_list = [str(team_id) for team_id in team_ids]
+    if not team_id_list:
+        return
+    # Filtra world_id+status+team_id direto na consulta (indice composto em
+    # Notification) em vez de trazer a colecao inteira e filtrar team_id em
+    # Python - mesmo resultado, sem reler notificacoes de outros times.
     notifications = await Notification.find(
         Notification.status == "PENDING",
         Notification.world_id == world_id,
+        {"team_id": {"$in": team_id_list}},
     ).to_list()
-    team_id_set = {str(team_id) for team_id in team_ids}
     now = datetime.utcnow()
     for notification in notifications:
-        if str(notification.team_id) not in team_id_set:
-            continue
         if notification.expires_at_round < round_number:
             notification.status = "EXPIRED"
             notification.updated_at = now
@@ -572,6 +576,7 @@ async def simulate_league_round_matches(
     skip_user_match: bool = True,
     through_date: Optional[datetime] = None,
     cache=None,
+    expire_notifications: bool = True,
 ) -> list[dict]:
     """Simula as partidas pendentes de `round_number`. Quando `through_date` e
     informado, so simula as partidas cujo scheduled_date ja chegou (rodada
@@ -735,7 +740,8 @@ async def simulate_league_round_matches(
     await cache.flush()
 
     final_prizes = await process_league_completion_if_finished(league, rnd)
-    await expire_notifications_for_round(league.teams, round_number + 1, league.world_id)
+    if expire_notifications:
+        await expire_notifications_for_round(league.teams, round_number + 1, league.world_id)
     await league.replace()
     try:
         from routes.save_route import refresh_save_from_league

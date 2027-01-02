@@ -1,5 +1,11 @@
 ﻿from datetime import datetime, timedelta
+import os
 import random
+
+# Notificacao de proposta CPU x CPU (nenhum dos dois lados e o clube do
+# usuario) na caixa de entrada: desligada por padrao. Propostas que envolvem
+# o clube do usuario (qualquer lado) continuam sempre, independente disso.
+NOTIFY_CPU_TRANSFERS = os.getenv("NOTIFY_CPU_TRANSFERS", "false").lower() == "true"
 
 from models.notification import Notification
 from models.player import Player, PlayerStatus
@@ -711,6 +717,13 @@ class TransferService:
         player = await get_in_world(Player, proposal.player_id, world_id)
         if not player:
             return
+
+        if not NOTIFY_CPU_TRANSFERS:
+            user_team = await UserTeam.find_one(UserTeam.world_id == world_id)
+            user_team_id = str(user_team.team_id) if user_team else None
+            involves_user = user_team_id and user_team_id in (str(proposal.from_team_id or ""), str(proposal.to_team_id or ""))
+            if not involves_user:
+                return
 
         from_team = await get_in_world(Team, proposal.from_team_id, world_id) if proposal.from_team_id else None
         to_team = await get_in_world(Team, proposal.to_team_id, world_id) if proposal.to_team_id else None

@@ -3,7 +3,10 @@ from datetime import datetime
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from engine.growth_engine import calc_market_value, points_from_budget, apply_attribute_growth
+from config import (
+    MONTHS_PER_YEAR, DAILY_TRAINING_ROUNDS_PER_MONTH, TRAINING_HEAVY_MULT, TRAINING_LIGHT_MULT,
+)
+from engine.growth_engine import points_from_budget, apply_attribute_growth, yearly_growth_target
 from models.player import Player
 from models.team import Team
 from models.training_team import TrainingTeam
@@ -29,6 +32,12 @@ def normalize_regimen(value: str | None) -> str:
 def performance_multiplier(player: Player) -> float:
     rating = float(getattr(player, "monthly_rating", 0.0) or 0.0)
     return 1.2 if rating >= 7.0 else 1.0
+
+
+def round_growth_target(age: int) -> float:
+    """Meta de ganho de overall por rodada, no regime BALANCED, derivada da
+    meta anual compartilhada com o motor mensal (config.GROWTH_TARGET_PER_YEAR_*)."""
+    return yearly_growth_target(age) / MONTHS_PER_YEAR / DAILY_TRAINING_ROUNDS_PER_MONTH
 
 
 @router.post("/process")
@@ -103,20 +112,17 @@ async def process_team_training(payload: TrainingPayload):
             growth_budget = 0.0
         else:
             multiplier = performance_multiplier(player)
+            base_round_target = round_growth_target(player.age)
+            jitter = random.uniform(0.7, 1.3)
             if regimen == "LIGHT":
                 stamina_gain = random.randint(15, 25)
-                growth_budget = random.choice([0.0, 0.01]) if player.age <= 21 else 0.0
+                growth_budget = base_round_target * TRAINING_LIGHT_MULT * jitter * multiplier
             elif regimen == "HEAVY":
                 stamina_gain = random.randint(-10, -3)
-                if player.age <= 21:
-                    growth_budget = random.uniform(0.04, 0.08) * multiplier
-                elif player.age <= 29:
-                    growth_budget = random.uniform(0.01, 0.03) * multiplier
-                else:
-                    growth_budget = 0.0
+                growth_budget = base_round_target * TRAINING_HEAVY_MULT * jitter * multiplier
             else:
                 stamina_gain = random.randint(5, 12)
-                growth_budget = random.uniform(0.01, 0.03) * multiplier if player.age <= 25 else 0.0
+                growth_budget = base_round_target * jitter * multiplier
 
             player.stamina = max(0, min(100, stamina_before + stamina_gain))
 
@@ -124,7 +130,12 @@ async def process_team_training(payload: TrainingPayload):
         growth_points = points_from_budget(growth_budget)
         evolved = apply_attribute_growth(player, growth_points)
         status = "EVOLVED" if evolved else ("INJURED" if status == "INJURED" else "MAINTAINED")
-        player.market_value = calc_market_value(player.overall, player.age, potential)
+        # Reescala o valor atual (que pode ter vindo de importacao em euro)
+        # na mesma proporcao da mudanca de overall, em vez de recalcular do
+        # zero com calc_market_value - isso sobrescrevia valores importados.
+        if evolved and ovr_before > 0 and player.overall != ovr_before:
+            ratio = max(0.5, min(2.0, player.overall / ovr_before))
+            player.market_value = max(1, round((player.market_value or 0) * ratio))
         player.training_regimen = regimen
         await player.replace()
 
