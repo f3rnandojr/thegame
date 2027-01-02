@@ -228,10 +228,21 @@ async def apply_cpu_lineup_rotation(team: Team, persist: bool = True, player_cac
     (ex.: simulate_league_round_matches, que pula a partida do usuario)."""
     roster_ids = list(dict.fromkeys([*(team.starter_ids or []), *(team.bench_ids or [])]))
     players = []
+    injured_ids = set()
     for player_id in roster_ids:
         player = player_cache.get(str(player_id)) if player_cache is not None else await get_in_world(Player, player_id, team.world_id)
-        if player:
-            players.append(player)
+        if not player:
+            continue
+        if getattr(player, "is_injured", False):
+            injured_ids.add(str(player_id))
+            continue
+        players.append(player)
+
+    if injured_ids:
+        # Lesionado nunca entra no calculo da escalacao CPU; some da lista
+        # (titular ou reserva) ate voltar a jogar.
+        team.starter_ids = [pid for pid in (team.starter_ids or []) if pid not in injured_ids]
+        team.bench_ids = [pid for pid in (team.bench_ids or []) if pid not in injured_ids]
 
     if len(players) <= 11:
         return team

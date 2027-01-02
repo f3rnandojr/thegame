@@ -7,6 +7,7 @@ const FORMATIONS = ['4-3-3', '4-4-2', '4-2-3-1', '3-5-2', '5-3-2', '4-1-4-1']
 export default function ManagePage({ navigate }) {
   const [teams, setTeams] = useState([])
   const [showTeams, setShowTeams] = useState(false)
+  const [teamCountryFilter, setTeamCountryFilter] = useState('')
   const [loading, setLoading] = useState(false)
   const [worldId, setWorldId] = useState('legacy')
 
@@ -48,6 +49,7 @@ export default function ManagePage({ navigate }) {
       const mostRecentWorldId = await resolveWorldId()
       const r = await teamsAPI.getAll(mostRecentWorldId)
       setTeams(r.data)
+      setTeamCountryFilter('')
       setShowTeams(true)
     } finally {
       setLoading(false)
@@ -227,15 +229,33 @@ export default function ManagePage({ navigate }) {
           Mercado <span style={{ fontSize: 10, marginLeft: 6 }}>(em breve)</span>
         </button>
 
-        {showTeams && (
+        {showTeams && (() => {
+          const teamCountries = [...new Set(teams.map(t => t.country).filter(Boolean))].sort()
+          const filteredTeams = teamCountryFilter ? teams.filter(t => t.country === teamCountryFilter) : teams
+          return (
           <div style={{ width: 300, display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
             <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 2 }}>
-              Times cadastrados ({teams.length})
+              Times cadastrados ({filteredTeams.length}{teamCountryFilter ? ` de ${teams.length}` : ''})
             </div>
-            {teams.length === 0 && (
+            {teamCountries.length > 1 && (
+              <select
+                value={teamCountryFilter}
+                onChange={e => setTeamCountryFilter(e.target.value)}
+                style={{
+                  height: 38, padding: '0 10px', borderRadius: 6, marginBottom: 4,
+                  background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.1)',
+                  color: 'var(--text-primary)', fontFamily: 'var(--font-display)', fontSize: 13,
+                  cursor: 'pointer',
+                }}
+              >
+                <option value="">Todos os países</option>
+                {teamCountries.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+            )}
+            {filteredTeams.length === 0 && (
               <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Nenhum time encontrado.</div>
             )}
-            {teams.map(t => (
+            {filteredTeams.map(t => (
               <div key={t._id} onClick={() => navigate('edit-team', { teamId: t._id, worldId })} style={{
                 background: 'var(--bg-card)', border: '1px solid rgba(255,255,255,0.08)',
                 borderRadius: 8, padding: '10px 14px',
@@ -259,7 +279,8 @@ export default function ManagePage({ navigate }) {
               </div>
             ))}
           </div>
-        )}
+          )
+        })()}
 
         {showImport && (
           <div style={{ width: 520, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 10, marginTop: 4 }}>
